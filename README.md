@@ -55,16 +55,18 @@ Contract và dữ liệu demo hiện dùng `code` để định danh user. Các 
 | Method và endpoint | Request Frontend gửi | Response/dữ liệu Frontend đang dùng |
 |---|---|---|
 | `POST /auth/login` | JSON `{ "code": "...", "password": "..." }` | Đọc trường `token`. Sau đó Frontend gọi `GET /users/me`. |
-| `GET /users/me` | Không có body; gửi JWT nếu đã lưu | Đọc `code`, `fullName`, `displayName`, `role`, `school`/`schoolName`, `birthDate`/`dateOfBirth`, `hometown`, `major`, `avatarUrl`, `nickname`, `nicknameEnabled`, `interests`, `relationshipStatus`, `bio`, `postCount`, `followerCount`. |
+| `GET /users/me` | Không có body; gửi JWT đã lưu khi mở lại trang để khôi phục phiên | Đọc `code`, `fullName`, `displayName`, `role`, `school`/`schoolName`, `birthDate`/`dateOfBirth`, `hometown`, `major`, `avatarUrl`, `nickname`, `nicknameEnabled`, `interests`, `relationshipStatus`, `bio`, `postCount`, `followerCount`. |
 | `GET /posts/feed` | Không có query phân trang hiện tại | Client chấp nhận array/`items`; đọc `id`, `content`, `createdAt`, `visibility`/`scope`, `group`, counts, `isLikedByCurrentUser`, `isOwnedByCurrentUser` và `author.code` khi không ẩn danh. |
 | `POST /posts` | JSON `{ "content": "...", "visibility": "Public" }` hoặc multipart `content`, `visibility`, `images` lặp lại và tối đa một `videos` | Đọc `id`, `author.code` (nếu công khai), `images`, `videos` (hoặc `media`), `createdAt`, các count và trạng thái like; Frontend đánh dấu bài vừa tạo là của người hiện tại. |
-| `GET /posts/{postId}/comments`, `POST /posts/{postId}/comments`, `DELETE /comments/{commentId}` | GET phân trang; POST JSON `{ "content": "...", "parentCommentId": null }` hoặc multipart gồm trường đó cùng `images`/`videos`; DELETE không body | Đọc `id`, `postId`, `parentCommentId`, `content`, `author.code`, `images`/`videos` (hoặc `media`), `createdAt`, `total`. |
+| `GET /posts/{postId}/comments`, `POST /posts/{postId}/comments`, `PUT /comments/{commentId}`, `DELETE /comments/{commentId}` | GET phân trang; POST JSON `{ "content": "...", "parentCommentId": null }` hoặc multipart gồm trường đó cùng `images`/`videos`; khi chọn ẩn danh, thêm `isAnonymous: true`; PUT JSON `{ "content": "..." }`; DELETE không body | Đọc `id`, `postId`, `parentCommentId`, `content`, `isAnonymous`, `isOwnedByCurrentUser`, `author` (chỉ comment không ẩn danh), `images`/`videos` (hoặc `media`), `createdAt`, `total`; PUT trả comment đã cập nhật. |
 | `POST/DELETE /posts/{postId}/likes` | POST/DELETE không body | Đọc `likeCount`, `isLikedByCurrentUser` nếu response có body. |
 | `GET /conversations?page=1&pageSize=50`, `POST /conversations`, `GET/POST /conversations/{conversationId}/messages` | Tạo hội thoại JSON `{ "code": "..." }`; tin nhắn JSON hoặc multipart `content` + `file` | Đọc ID hội thoại/tin nhắn, `otherUser.code`, `sender.code`, `content`, `createdAt`, `status`, `attachment`. |
 | `GET /conversations/{conversationId}/messages?afterMessageId={messageId}` | Polling 5 giây khi tab chat hiển thị; dùng `0` nếu chưa có tin | Đọc danh sách tin mới có `id`; ID tin nhắn không phải mã user. |
 | `GET /messages/{messageId}/attachment` | GET binary, gửi JWT | Đọc response Blob và `Content-Disposition` để tải file. |
 | `GET /groups?page=1&pageSize=50`, `GET /groups/{groupId}`, `POST /groups/{groupId}/members`, `GET/POST /groups/{groupId}/posts` | Query phân trang; tham gia không body; tạo bài JSON `{ "content": "..." }` | Đọc ID nhóm/bài viết, `schoolName`, `memberCount`, `isMember`, `canPost`, `author.code`. |
-| `GET /users/{code}`, `GET /users/{code}/posts`, `PUT /users/me/avatar` | Mã user trong URL; avatar multipart trường `avatar` | Đọc `code`, `avatarUrl` và danh sách bài viết của user. |
+| `GET /users/{code}`, `GET /users/{code}/posts`, `PUT /users/me/avatar` | Mã user trong URL; avatar multipart trường `avatar` | Đọc hồ sơ, trạng thái `isFollowing`, `avatarUrl` và danh sách bài viết của user. |
+| `POST/DELETE /users/{code}/follow` | Mã user trong URL; không có body | POST theo dõi; DELETE bỏ theo dõi. Frontend chỉ cần status thành công (`201`/`200` và `204` tương ứng). |
+| `GET /users/{code}/followers`, `GET /users/{code}/following` | Mã user trong URL và query `page`/`pageSize` | Đọc danh sách phân trang; mỗi user phải có `code`. |
 | `DELETE /posts/{postId}` | Không có body | Không đọc response body; chỉ cập nhật giao diện sau khi request thành công. `postId` là ID bài viết, không phải mã user. |
 | `PUT /users/me/profile` | JSON `{ "nickname": "...", "nicknameEnabled": true, "interests": "...", "relationshipStatus": "...", "bio": "..." }` | Đọc hồ sơ mới, kiểm tra `code` còn đúng user hiện tại. |
 | `GET /users/search?q={keyword}` | Query `q` được URL-encode; chưa gửi tham số phân trang | Client chấp nhận array/`items` và đọc `code`, `displayName`, `nickname`, `nicknameEnabled`, `fullName`. |
@@ -174,6 +176,8 @@ Response `200`:
 
 Sai mã hoặc mật khẩu: `401`.
 
+Frontend lưu JWT sau khi đăng nhập và dùng `GET /users/me` để khôi phục phiên khi mở lại trang. Nếu Backend xác nhận token còn hiệu lực, người dùng được đưa thẳng vào ứng dụng; nếu trả `401`, Frontend xóa token và yêu cầu đăng nhập lại. Lỗi mạng không xóa token để có thể thử lại. Để duy trì phiên tối đa một giờ, Backend phải đặt thời hạn JWT tương ứng; nút đăng xuất sẽ xóa token khỏi trình duyệt.
+
 ### GET `/users/me`
 
 Lấy hồ sơ người dùng hiện tại từ JWT. Frontend gọi ngay sau đăng nhập hoặc dùng `user` trong response login.
@@ -236,11 +240,12 @@ Lấy hồ sơ công khai theo mã user. Trả các trường được phép xem
   "avatarUrl": null,
   "bio": "Xin chào!",
   "followerCount": 10,
+  "isFollowing": false,
   "postCount": 4
 }
 ```
 
-Không trả `id` user. Backend quyết định các trường hồ sơ được phép công khai. Thành công `200`, chưa đăng nhập `401`, không tìm thấy `404`.
+`isFollowing` là trạng thái của user hiện tại đối với hồ sơ đang xem; Frontend dùng trường này để hiển thị nút Theo dõi/Bỏ theo dõi. Không trả `id` user. Backend quyết định các trường hồ sơ được phép công khai. Thành công `200`, chưa đăng nhập `401`, không tìm thấy `404`.
 
 ### GET `/users/{code}/posts?page=1&pageSize=20`
 
@@ -278,15 +283,15 @@ Quy tắc tên hiển thị:
 - Tên thật chỉ hiển thị trong trang hồ sơ theo quy tắc quyền riêng tư mà sản phẩm thống nhất.
 
 ### POST `/users/{code}/follow`
-Theo dõi người dùng. Response `201` hoặc `200`.
+Theo dõi người dùng; không có request body, cần JWT. Response `201` khi tạo quan hệ theo dõi mới hoặc `200` khi quan hệ đã tồn tại. Frontend không đọc response body.
 
 ### DELETE `/users/{code}/follow`
-Bỏ theo dõi. Response `204`.
+Bỏ theo dõi; không có request body, cần JWT. Response `204` khi thành công.
 
 ### GET `/users/{code}/followers?page=1&pageSize=20`
 ### GET `/users/{code}/following?page=1&pageSize=20`
 
-`{code}` là mã sinh viên/giảng viên của user cần xem. Response danh sách user phải dùng trường `code`, không dùng `id`.
+`{code}` là mã sinh viên/giảng viên của user cần xem. Cần JWT. Response `200` dùng cấu trúc phân trang chung (`items`, `page`, `pageSize`, `total`); mỗi user trong `items` phải có trường `code` và tên hiển thị (`displayName` hoặc `fullName`), có thể kèm `avatarUrl`; không dùng `id`. Frontend hiển thị 20 user mỗi trang và cho phép mở hồ sơ của họ.
 
 ## 7. Bài viết công khai
 
@@ -367,10 +372,6 @@ Video phải có URL trình duyệt truy cập được, HTTP `Content-Type` đ�
 
 Với bài ẩn danh, `author` phải là `null` hoặc object không chứa thông tin định danh. Mọi response post nên có `isOwnedByCurrentUser` boolean do Backend tính theo JWT; trường này cho phép chủ bài ẩn danh sửa/xóa mà không tiết lộ danh tính cho người xem khác. Không tin trường này để phân quyền ở Backend.
 
-### GET `/posts/{postId}`
-
-Trả một bài viết theo cùng cấu trúc response tạo bài; Backend chỉ trả bài mà người gọi có quyền xem.
-
 ### PUT `/posts/{postId}`
 
 Request sửa:
@@ -397,7 +398,10 @@ Bỏ thích. Response `200` JSON `{ "isLikedByCurrentUser": false, "likeCount": 
 
 ### GET `/posts/{postId}/comments?page=1&pageSize=50`
 
-Trả danh sách comment đã phân trang. Mỗi comment dùng `parentCommentId` để liên kết câu trả lời với comment cha; Frontend dựng cây trả lời từ danh sách phẳng.
+Trả danh sách comment đã phân trang. Mỗi comment dùng `parentCommentId` để liên kết câu trả lời với comment cha; Frontend dựng cây trả lời từ danh sách phẳng. Mỗi item phải có `isAnonymous` và `isOwnedByCurrentUser`:
+
+- Comment thường: `isAnonymous: false`, `author` chứa thông tin người bình luận.
+- Comment ẩn danh: `isAnonymous: true`, `author: null` để Frontend nhận biết và hiển thị “Người dùng ẩn danh” mà không lộ danh tính. Backend vẫn xác thực JWT và tính `isOwnedByCurrentUser` để chủ comment có thể thấy nút xóa.
 
 ```json
 {
@@ -407,52 +411,78 @@ Trả danh sách comment đã phân trang. Mỗi comment dùng `parentCommentId`
       "postId": 101,
       "parentCommentId": null,
       "content": "Bài viết rất hữu ích!",
+      "isAnonymous": false,
+      "isOwnedByCurrentUser": false,
       "author": {
         "code": "SV000245",
         "displayName": "Trần Gia Huy",
         "avatarUrl": null
       },
       "createdAt": "2026-11-23T15:35:00Z"
+    },
+    {
+      "id": 702,
+      "postId": 101,
+      "parentCommentId": 701,
+      "content": "Tôi có cùng thắc mắc.",
+      "isAnonymous": true,
+      "isOwnedByCurrentUser": true,
+      "author": null,
+      "createdAt": "2026-11-23T15:40:00Z"
     }
   ],
   "page": 1,
   "pageSize": 20,
-  "total": 1
+  "total": 2
 }
 ```
 
 ### POST `/posts/{postId}/comments`
 
+Mặc định, comment vẫn dùng request hiện tại. Frontend chỉ gửi thêm `isAnonymous: true` khi người dùng bật lựa chọn **Bình luận ẩn danh**; khi không bật, trường này được bỏ qua để giữ nguyên request tương thích Backend hiện tại:
+
 ```json
 {
   "content": "Bình luận của tôi",
-  "parentCommentId": null
+  "parentCommentId": null,
+  "isAnonymous": true
 }
 ```
 
-Để trả lời comment, đặt `parentCommentId` bằng ID comment cha; comment gốc gửi `null`. Response `201` trả comment vừa tạo theo cấu trúc trong danh sách.
+`isAnonymous` là tùy chọn boolean, mặc định `false`. Để trả lời comment, đặt `parentCommentId` bằng ID comment cha; comment gốc gửi `null`. Khi upload ảnh/video, gửi thêm `isAnonymous=true` như một trường text trong cùng multipart request. Không bật ẩn danh thì Frontend không gửi trường này.
+
+Để tránh Backend cũ bỏ qua trường mới và vô tình tạo comment công khai danh tính, chế độ này đang **bị khóa mặc định khi gọi API thật** (`anonymousCommentsEnabled: false` trong state đầu file `js/app.js`). Chỉ đổi thành `true` sau khi Backend triển khai và kiểm thử đầy đủ contract bên dưới; chế độ demo vẫn cho phép thử giao diện.
 
 Nếu đính kèm ảnh/video, dùng cùng endpoint với `multipart/form-data` (trình duyệt tự tạo boundary). Các trường `content` (chuỗi, có thể rỗng), `parentCommentId` (ID comment cha dạng chuỗi; gửi chuỗi rỗng nếu là comment gốc), `images` (0-5 file lặp lại, JPEG/PNG/WebP/GIF tối đa 8 MiB mỗi ảnh), `videos` (0-1 file MP4/WebM tối đa 50 MiB). Giới hạn này được kiểm tra ở Frontend và phải được xác minh lại ở Backend. Khi không có media, Frontend giữ request JSON ban đầu với `parentCommentId: null` cho comment gốc.
 
-Response `201` trả comment như mẫu trên và có `images` cùng `videos` (hoặc `media` thống nhất có `contentType`, `url`, `fileName`, `sizeBytes`). Frontend dựng preview trước khi gửi, có thể bỏ từng tệp, và hiển thị media trong comment sau khi nhận response. Backend trả `400` cho trường/parent sai, `401` nếu thiếu JWT, `403` nếu không có quyền bình luận, `404` nếu bài/comment cha không tồn tại, `413` nếu tệp quá lớn, `415` nếu loại không hỗ trợ. Backend chỉ nhận `parentCommentId` thuộc đúng bài viết.
+Response `201` trả comment vừa tạo, tương tự cấu trúc dưới đây:
+
+```json
+{
+  "id": 701,
+  "postId": 101,
+  "parentCommentId": null,
+  "content": "Bình luận của tôi",
+  "isAnonymous": true,
+  "isOwnedByCurrentUser": true,
+  "author": null,
+  "images": [],
+  "videos": [],
+  "createdAt": "2026-11-23T15:35:00Z"
+}
+```
+
+Khi `isAnonymous: true`, Backend phải xác thực JWT như bình thường, lưu quan hệ tới tài khoản thật để kiểm duyệt/quản lý quyền xóa, nhưng **không trả `author` hoặc thông tin định danh** trong response công khai hay danh sách comment (bao gồm `code`, tên, avatar và dữ liệu có thể suy ra danh tính). Trả `isOwnedByCurrentUser` dạng boolean để Frontend vẫn hiển thị nút xóa cho chủ comment mà không lộ danh tính; các comment thường có thể giữ response hiện tại. Danh sách GET cũng cần trả `isAnonymous` và `isOwnedByCurrentUser` theo quy tắc đó. Với comment ẩn danh, câu trả lời hiển thị nhãn “Người dùng ẩn danh”.
+
+Đây là thay đổi contract mới: Backend hiện tại chưa được xác minh có hỗ trợ `isAnonymous`. Comment thường vẫn gửi request cũ; để dùng chế độ ẩn danh, Backend cần triển khai và kiểm thử xử lý trường này trước. Frontend không tự gửi lại request hoặc bỏ cờ nếu Backend từ chối, để tránh đăng comment ngoài ý muốn dưới danh tính thật. Frontend dựng preview trước khi gửi, có thể bỏ từng tệp, và hiển thị media trong comment sau khi nhận response. Backend trả `400` cho trường/parent sai, `401` nếu thiếu JWT, `403` nếu không có quyền bình luận, `404` nếu bài/comment cha không tồn tại, `413` nếu tệp quá lớn, `415` nếu loại không hỗ trợ. Backend chỉ nhận `parentCommentId` thuộc đúng bài viết.
 
 ### DELETE `/comments/{commentId}`
 
-Chỉ chủ bình luận hoặc người có quyền quản trị phù hợp mới được xóa. Response `204`. Khi xóa comment cha, Backend cần xóa cả các comment con để khớp với giao diện; Backend cập nhật `commentCount`, Frontend giảm số đếm theo tổng comment vừa xóa.
+Chỉ chủ bình luận hoặc người có quyền quản trị phù hợp mới được xóa. Với comment ẩn danh, Backend phải kiểm tra chủ sở hữu từ JWT và dữ liệu lưu nội bộ; không dựa vào `author` (được ẩn trong response) hay tin giá trị `isOwnedByCurrentUser` do client gửi. Trường `isOwnedByCurrentUser` trong GET chỉ để Frontend quyết định có hiển thị nút xóa. Response `204`. Khi xóa comment cha, Backend cần xóa cả các comment con để khớp với giao diện; Backend cập nhật `commentCount`, Frontend giảm số đếm theo tổng comment vừa xóa.
 
 ### PUT `/comments/{commentId}` (contract tùy chọn)
 
-Request `{ "content": "Nội dung đã sửa" }`. Chỉ chủ comment được sửa; Response `200` trả comment đã cập nhật. Frontend hiện chưa có thao tác sửa comment.
-
-### POST `/posts/{postId}/shares`
-
-```json
-{ "caption": "Chia sẻ bài viết này" }
-```
-
-### DELETE `/shares/{shareId}`
-
-Chia sẻ nên tạo bản ghi tham chiếu tới bài viết gốc, không nhân bản nội dung gốc. Kiểm tra quyền xem bài gốc trước khi trả nội dung được chia sẻ.
+Request `{ "content": "Nội dung đã sửa" }`. Frontend hiển thị thao tác sửa cho comment của người dùng hiện tại và gửi request kèm JWT. Chỉ chủ comment được sửa; Backend kiểm tra quyền từ JWT và dữ liệu lưu nội bộ. Response `200` trả comment đã cập nhật (`id` và `content` là bắt buộc). Nếu comment là ẩn danh, giữ nguyên `isAnonymous: true` và không trả thông tin tác giả trong response; Frontend kiểm tra điều này trước khi áp dụng response.
 
 ## 8. Tám nhóm đơn vị trực thuộc
 
@@ -864,7 +894,8 @@ Xóa tin nhắn theo quyền Backend; Response `204`.
 |---|---|
 | Hồ sơ | Không cho sửa dữ liệu gốc từ nhà trường |
 | Bài viết | Chỉ chủ bài hoặc admin có quyền mới sửa/xóa |
-| Ẩn danh | Không trả danh tính tác giả trong API công khai |
+| Bài viết/comment ẩn danh | Response công khai và danh sách không trả thông tin tác giả; comment ẩn danh có `isAnonymous: true`, `author: null`, `isOwnedByCurrentUser` được tính theo JWT |
+| Comment | Kiểm tra quyền sửa/xóa từ JWT và dữ liệu sở hữu phía Backend; không tin `isOwnedByCurrentUser` từ client |
 | Group | Chỉ thành viên đúng đơn vị được đọc/đăng |
 | Theo dõi | Không cho tự theo dõi chính mình nếu không muốn hỗ trợ |
 | Chợ | Chỉ chủ tin xác nhận bán; tin Sold không nhận yêu cầu mới |
@@ -907,8 +938,9 @@ Thứ tự middleware cần phù hợp với cấu hình ứng dụng. Khi deplo
 - Xác nhận không có API nào dùng `id` làm khóa user.
 
 ### Ngày 2 – Bài viết và bình luận
-- CRUD bài public, ảnh multipart, ẩn danh, like/unlike, comment/reply/delete.
+- CRUD bài public, ảnh multipart, ẩn danh bài viết/comment, like/unlike, comment/reply/delete.
 - Kiểm tra quyền sở hữu và cập nhật số đếm.
+- Kiểm tra API danh sách comment trả đúng `isAnonymous`, ẩn `author` khi cần và tính `isOwnedByCurrentUser` theo JWT.
 - Kiểm tra upload file sai loại/quá dung lượng.
 
 ### Ngày 3 – Chat và file
@@ -937,10 +969,13 @@ Thứ tự middleware cần phù hợp với cấu hình ứng dụng. Khi deplo
 - [ ] Đăng/sửa/xóa bài public.
 - [ ] Đăng bài văn bản, 1–5 ảnh, tối đa 1 video; preview/xóa media; ảnh sai loại/quá 8 MiB hoặc video sai loại/quá 50 MiB bị từ chối.
 - [ ] Bài viết hiển thị đúng ảnh/video trong feed và hồ sơ; video có controls, tua được và không tự phát.
-- [ ] Like/unlike và comment; nút share vẫn placeholder, không kiểm thử như một chức năng hoạt động.
+- [ ] Like/unlike và comment.
 - [ ] Trả lời và xóa comment; xác nhận số comment cập nhật chính xác.
 - [ ] Bình luận gửi ảnh/video, preview/xóa trước khi gửi, xem media sau khi gửi.
-- [ ] Bài ẩn danh không lộ tác giả.
+- [ ] Tạo comment ẩn danh bằng JSON và multipart; request có `isAnonymous: true`, comment thường vẫn tương thích request cũ.
+- [ ] GET comment trả `isAnonymous: true` và `author: null` cho comment ẩn danh; không để lộ code, tên, avatar hoặc thông tin nhận dạng khác.
+- [ ] GET comment tính `isOwnedByCurrentUser` theo JWT; chủ comment ẩn danh thấy nút xóa, người khác không xóa được; Backend không dùng cờ này thay cho kiểm tra quyền.
+- [ ] Bài viết và comment ẩn danh không lộ tác giả trong response công khai.
 - [ ] Tải avatar; multipart có boundary do trình duyệt tự thiết lập.
 - [ ] Người khác đơn vị nhận 403 và đúng thông báo.
 - [ ] Group không bị trộn với feed public.
@@ -987,7 +1022,7 @@ xDTU-Frontend/
 |---|---|
 | Đăng nhập/đăng xuất | Có chế độ demo mặc định; API login và lấy hồ sơ được định nghĩa, chưa thể thử với Backend. |
 | Bảng tin/bài viết | Demo và call-site API cho tạo text/ảnh/video, preview/xóa media, xem ảnh lớn, HTML5 video, sửa/xóa bài của mình, like/unlike, công khai/ẩn danh. |
-| Bình luận | Demo và call-site API cho danh sách, trả lời lồng nhau, tạo/xóa comment và đính kèm ảnh/video; API chưa được Backend xác minh. |
+| Bình luận | Demo và call-site API cho danh sách, trả lời lồng nhau, tạo/xóa comment, đính kèm ảnh/video và gửi yêu cầu bình luận ẩn danh; API và hỗ trợ `isAnonymous` chưa được Backend xác minh. |
 | Chat cá nhân | Demo và call-site API cho danh sách/tìm hội thoại, lịch sử, gửi text/ảnh/video/tài liệu, polling, preview, tải Blob có JWT. |
 | Nhóm | Demo và call-site API cho danh sách, chi tiết, tham gia, đọc/đăng bài văn bản trong nhóm. |
 | Hồ sơ/tìm kiếm | Demo và call-site API cho xem hồ sơ theo `code`, danh sách bài, sửa thông tin, đổi avatar và tìm kiếm user. |
@@ -1015,7 +1050,7 @@ Các đối tượng user trong Frontend và contract dùng `code` làm khóa đ
 ## 21. Hoàn thiện media và biểu tượng
 
 - Bài viết hỗ trợ văn bản, tối đa 5 ảnh JPEG/PNG/WebP/GIF (8 MiB mỗi ảnh) và tối đa 1 video MP4/WebM (50 MiB). Composer cho xem trước và bỏ từng tệp; khi upload có trạng thái đang tải. Video hiển thị bằng `<video controls playsinline preload="metadata">`, không autoplay.
-- Bình luận/trả lời giữ nguyên luồng hiện tại và bổ sung multipart ảnh/video theo giới hạn bài viết. Tệp được hiển thị trong comment sau khi tạo; chỉ chủ comment thấy nút xóa.
+- Bình luận/trả lời giữ nguyên luồng hiện tại, bổ sung multipart ảnh/video theo giới hạn bài viết và lựa chọn ẩn danh. Chế độ ẩn danh gửi `isAnonymous: true`; GET/POST phải trả cờ này, ẩn `author` và trả `isOwnedByCurrentUser` để hỗ trợ nút xóa. Backend phải kiểm tra quyền từ JWT/dữ liệu sở hữu và triển khai đúng contract trước khi bật dùng thật. Tệp được hiển thị trong comment sau khi tạo; chỉ chủ comment thấy nút xóa.
 - Chat một tệp mỗi tin nhắn: ảnh và tài liệu tối đa 10 MiB; video MP4/WebM tối đa 50 MiB. Gửi upload bằng `FormData`, tải xuống bằng endpoint có JWT và Blob. Polling/lịch sử vẫn dùng các endpoint hiện tại.
 - Mọi icon chức năng được render bằng SVG outline inline qua helper `icon()` trong `js/app.js` hoặc SVG inline trong `index.html`; không cần tải icon từ CDN. Emoji trong nội dung bài demo là nội dung văn bản, không phải icon điều khiển.
 - Chợ, ghép đôi, tìm bạn, thông báo và chia sẻ vẫn là placeholder; các nút chưa có luồng thực tế bị disable hoặc chỉ hiển thị trạng thái rỗng. Không coi chúng là chức năng đã triển khai.
