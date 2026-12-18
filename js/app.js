@@ -26,9 +26,9 @@ const demoConversations = [
 ];
 const demoMessages={
   301:[
-    {id:901,conversationId:301,sender:{...demoUser,code:"SV000245",fullName:"Trần Gia Huy",displayName:"Trần Gia Huy"},content:"Chào bạn! Bạn có đang học ASP.NET Core không?",messageType:"Text",createdAt:"2026-11-24T05:20:00Z",status:"Read"},
-    {id:902,conversationId:301,sender:demoUser,content:"Có, mình đang làm một dự án nhỏ.",messageType:"Text",createdAt:"2026-11-24T05:25:00Z",status:"Delivered"},
-    {id:903,conversationId:301,sender:{...demoUser,code:"SV000245",fullName:"Trần Gia Huy",displayName:"Trần Gia Huy"},content:"Chào bạn! Mình gửi tài liệu nhé.",messageType:"Text",createdAt:"2026-11-24T05:30:00Z",status:"Sent"}
+    {id:901,conversationId:301,sender:{...demoUser,code:"SV000245",fullName:"Trần Gia Huy",displayName:"Trần Gia Huy"},content:"Chào bạn! Bạn có đang học ASP.NET Core không?",messageType:"Text",createdAt:"2026-11-24T05:20:00Z"},
+    {id:902,conversationId:301,sender:demoUser,content:"Có, mình đang làm một dự án nhỏ.",messageType:"Text",createdAt:"2026-11-24T05:25:00Z"},
+    {id:903,conversationId:301,sender:{...demoUser,code:"SV000245",fullName:"Trần Gia Huy",displayName:"Trần Gia Huy"},content:"Chào bạn! Mình gửi tài liệu nhé.",messageType:"Text",createdAt:"2026-11-24T05:30:00Z"}
   ],
   302:[
     {id:904,conversationId:302,sender:{...demoUser,code:"GV000012",fullName:"Lê Thu Hà",displayName:"Lê Thu Hà",role:"Giảng viên"},content:"Em nhớ xem thông báo môn học nhé.",messageType:"Text",createdAt:"2026-11-23T09:00:00Z"},
@@ -615,8 +615,7 @@ function renderMessage(message){
         ?`<div class="message-video-attachment">${renderVideo(attachment,"Video trong tin nhắn")}<button class="download-attachment icon-btn" type="button" data-message-id="${escapeHtml(message.id)}" aria-label="Tải video xuống">${icon("download")}</button></div>`
         :`<div class="file-attachment-card"><span class="file-type-icon">${icon("file","icon file-icon")}</span><span class="file-metadata"><strong>${escapeHtml(attachment.fileName||"Tệp đính kèm")}</strong><small>${escapeHtml(attachment.contentType||"Định dạng không rõ")} · ${formatFileSize(attachment.sizeBytes)}</small></span><button class="download-attachment icon-btn" type="button" data-message-id="${escapeHtml(message.id)}" aria-label="Tải tệp xuống">${icon("download")}</button></div>`;
   }
-  const status=message.status?`<span class="message-status">${escapeHtml(message.status)}</span>`:"";
-  return `<article class="message-row ${own?"own":""}"><div class="message-bubble">${message.content?`<p>${escapeHtml(message.content)}</p>`:""}${attachmentMarkup}<div class="message-meta"><time>${formatTime(message.createdAt)}</time>${own?status:""}</div></div></article>`;
+  return `<article class="message-row ${own?"own":""}"><div class="message-bubble">${message.content?`<p>${escapeHtml(message.content)}</p>`:""}${attachmentMarkup}<div class="message-meta"><time>${formatTime(message.createdAt)}</time></div></div></article>`;
 }
 function renderChatThread(conversation){
   if(!conversation)return `<section class="chat-thread"><div class="empty"><strong>Chọn một cuộc trò chuyện</strong>Mở hội thoại để xem tin nhắn.</div></section>`;
@@ -1093,7 +1092,7 @@ async function pollNewMessages(){
  state.pollInFlight=true;
  try{
    const afterMessageId=lastMessage?lastMessage.id:0;
-   const result=await Api.get(`/conversations/${encodeURIComponent(conversationId)}/messages?afterMessageId=${encodeURIComponent(afterMessageId)}`);
+   const result=await Api.get(`/conversations/${encodeURIComponent(conversationId)}/messages/after?afterMessageId=${encodeURIComponent(afterMessageId)}`);
    if(state.page!=="messages"||String(state.activeConversationId)!==String(conversationId))return;
    const incoming=responseItems(result).map(normalizeMessage);
    if(incoming.some(message=>String(message.conversationId)!==String(conversationId)))throw new Error("Backend trả về tin nhắn thuộc hội thoại khác.");
@@ -1129,7 +1128,7 @@ async function sendMessage(event){
    let message;
    if(state.demo){
      const attachment=selected?{fileName:selected.file.name,contentType:selected.contentType||messageContentType(selected.file),sizeBytes:selected.file.size,url:selected.previewUrl,previewUrl:selected.previewUrl}:null;
-     message={id:Date.now(),conversationId,sender:state.user,content,messageType:attachment?(attachment.contentType.startsWith("image/")?"Image":"File"):"Text",attachment,createdAt:new Date().toISOString(),status:"Sent"};
+     message={id:Date.now(),conversationId,sender:state.user,content,messageType:attachment?(attachment.contentType.startsWith("image/")?"Image":"File"):"Text",attachment,createdAt:new Date().toISOString()};
    }else if(selected){
      const form=new FormData();form.append("file",selected.file,selected.file.name);form.append("content",content);
      message=normalizeMessage(await Api.postForm(`/conversations/${encodeURIComponent(conversationId)}/messages`,form));

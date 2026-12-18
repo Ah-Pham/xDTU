@@ -60,8 +60,8 @@ Contract và dữ liệu demo hiện dùng `code` để định danh user. Các 
 | `POST /posts` | JSON `{ "content": "...", "visibility": "Public" }` hoặc multipart `content`, `visibility`, `images` lặp lại và tối đa một `videos` | Đọc `id`, `author.code` (nếu công khai), `images`, `videos` (hoặc `media`), `createdAt`, các count và trạng thái like; Frontend đánh dấu bài vừa tạo là của người hiện tại. |
 | `GET /posts/{postId}/comments`, `POST /posts/{postId}/comments`, `PUT /comments/{commentId}`, `DELETE /comments/{commentId}` | GET phân trang; POST JSON `{ "content": "...", "parentCommentId": null }` hoặc multipart gồm trường đó cùng `images`/`videos`; khi chọn ẩn danh, thêm `isAnonymous: true`; PUT JSON `{ "content": "..." }`; DELETE không body | Đọc `id`, `postId`, `parentCommentId`, `content`, `isAnonymous`, `isOwnedByCurrentUser`, `author` (chỉ comment không ẩn danh), `images`/`videos` (hoặc `media`), `createdAt`, `total`; PUT trả comment đã cập nhật. |
 | `POST/DELETE /posts/{postId}/likes` | POST/DELETE không body | Đọc `likeCount`, `isLikedByCurrentUser` nếu response có body. |
-| `GET /conversations?page=1&pageSize=50`, `POST /conversations`, `GET/POST /conversations/{conversationId}/messages` | Tạo hội thoại JSON `{ "code": "..." }`; tin nhắn JSON hoặc multipart `content` + `file` | Đọc ID hội thoại/tin nhắn, `otherUser.code`, `sender.code`, `content`, `createdAt`, `status`, `attachment`. |
-| `GET /conversations/{conversationId}/messages?afterMessageId={messageId}` | Polling 5 giây khi tab chat hiển thị; dùng `0` nếu chưa có tin | Đọc danh sách tin mới có `id`; ID tin nhắn không phải mã user. |
+| `GET /conversations?page=1&pageSize=50`, `POST /conversations`, `GET/POST /conversations/{conversationId}/messages` | Tạo hội thoại JSON `{ "code": "..." }`; tin nhắn JSON hoặc multipart `content` + `file` | Đọc ID hội thoại/tin nhắn, `otherUser.code`, `sender.code`, `content`, `createdAt`, `attachment`. |
+| `GET /conversations/{conversationId}/messages/after?afterMessageId={messageId}` | Polling 5 giây khi tab chat hiển thị; dùng `0` nếu chưa có tin | Đọc danh sách tin mới có `id`; ID tin nhắn không phải mã user. |
 | `GET /messages/{messageId}/attachment` | GET binary, gửi JWT | Đọc response Blob và `Content-Disposition` để tải file. |
 | `GET /groups?page=1&pageSize=50`, `GET /groups/{groupId}`, `POST /groups/{groupId}/members`, `GET/POST /groups/{groupId}/posts` | Query phân trang; tham gia không body; tạo bài JSON `{ "content": "..." }` | Đọc ID nhóm/bài viết, `schoolName`, `memberCount`, `isMember`, `canPost`, `author.code`. |
 | `GET /users/{code}`, `GET /users/{code}/posts`, `PUT /users/me/avatar` | Mã user trong URL; avatar multipart trường `avatar` | Đọc hồ sơ, trạng thái `isFollowing`, `avatarUrl` và danh sách bài viết của user. |
@@ -797,14 +797,13 @@ Trả lịch sử theo thứ tự thời gian tăng dần. Mỗi message:
   "content": "Chào bạn!",
   "messageType": "Text",
   "attachment": null,
-  "createdAt": "2026-11-24T05:30:00Z",
-  "status": "Read"
+  "createdAt": "2026-11-24T05:30:00Z"
 }
 ```
 
-Response danh sách dùng `{ "items": [], "page": 1, "pageSize": 30, "total": 0 }`. `status` có thể là `Sent`, `Delivered`, `Read`; nếu Backend không hỗ trợ trạng thái, có thể bỏ trường này.
+Response danh sách dùng `{ "items": [], "page": 1, "pageSize": 30, "total": 0 }`.
 
-### GET `/conversations/{conversationId}/messages?afterMessageId={messageId}`
+### GET `/conversations/{conversationId}/messages/after?afterMessageId={messageId}`
 
 Dùng polling lấy tin mới hơn message ID đã nhận gần nhất. Response `{ "items": [ ... ] }`, cùng cấu trúc từng message ở trên. Frontend gọi khoảng 5 giây/lần khi hội thoại đang mở và tab đang hiển thị; Backend nên trả `items: []` khi chưa có tin mới. Nếu chưa có tin nhắn nào, Frontend gửi `afterMessageId=0` để lấy tin đầu tiên.
 
@@ -852,8 +851,7 @@ Response `201` trả message có:
     "sizeBytes": 524288,
     "url": "https://files.example.edu/signed/temporary-file-url"
   },
-  "createdAt": "2026-11-24T05:35:00Z",
-  "status": "Sent"
+  "createdAt": "2026-11-24T05:35:00Z"
 }
 ```
 
