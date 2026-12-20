@@ -603,7 +603,12 @@ function renderConversations(){
         ${avatar(user,true)}<span class="conversation-summary"><strong>${escapeHtml(displayName(user))}</strong><small>${escapeHtml(preview)}</small></span>
         <span class="conversation-meta">${item.unreadCount?`<i class="unread-badge">${item.unreadCount}</i>`:""}<time>${formatTime(lastMessage?.createdAt)}</time></span>
       </button>
-      <button class="delete-conversation icon-btn" type="button" data-conversation-id="${escapeHtml(item.id)}" aria-label="Xóa cuộc trò chuyện với ${escapeHtml(displayName(user))}" title="Xóa cuộc trò chuyện" ${deleting?"disabled":""}>${icon("trash")}</button>
+      <div class="conversation-actions">
+        <button class="conversation-menu icon-btn" type="button" aria-label="Tùy chọn cuộc trò chuyện với ${escapeHtml(displayName(user))}" title="Tùy chọn" aria-expanded="false" ${deleting?"disabled":""}>${icon("more")}</button>
+        <div class="conversation-menu-popover" role="group" aria-label="Tùy chọn cuộc trò chuyện">
+          <button class="delete-conversation-action" type="button" data-conversation-id="${escapeHtml(item.id)}" ${deleting?"disabled":""}>${icon("trash")}Xóa</button>
+        </div>
+      </div>
     </div>`;
   }).join("");
 }
@@ -1033,7 +1038,23 @@ function bindChatActions(){
    document.querySelectorAll(".conversation-item").forEach(item=>{item.hidden=!item.textContent.toLocaleLowerCase("vi").includes(query)});
  });
  document.querySelectorAll(".conversation-item").forEach(button=>button.addEventListener("click",()=>openConversation(button.dataset.conversationId)));
- document.querySelectorAll(".delete-conversation").forEach(button=>button.addEventListener("click",()=>deleteConversation(button.dataset.conversationId)));
+ document.querySelectorAll(".conversation-menu").forEach(button=>button.addEventListener("click",()=>{
+   const actions=button.closest(".conversation-actions");
+   document.querySelectorAll(".conversation-actions.open").forEach(openActions=>{
+     if(openActions!==actions){
+       openActions.classList.remove("open");
+       openActions.querySelector(".conversation-menu").setAttribute("aria-expanded","false");
+     }
+   });
+   const isOpen=actions.classList.toggle("open");
+   button.setAttribute("aria-expanded",String(isOpen));
+ }));
+ document.querySelectorAll(".delete-conversation-action").forEach(button=>button.addEventListener("click",()=>{
+   const actions=button.closest(".conversation-actions");
+   actions.classList.remove("open");
+   actions.querySelector(".conversation-menu").setAttribute("aria-expanded","false");
+   deleteConversation(button.dataset.conversationId);
+ }));
  $("#messageDraft")?.addEventListener("input",event=>{state.messageDraft=event.target.value});
  $("#messageFileButton")?.addEventListener("click",()=>$("#messageFileInput").click());
  $("#messageFileInput")?.addEventListener("change",event=>{
@@ -1310,5 +1331,11 @@ $("#userSearch").addEventListener("input",async e=>{
   box.innerHTML=`<div class="muted small-text">${escapeHtml(error.message)}</div>`;box.classList.remove("hidden");
  }
 });
-document.addEventListener("click",e=>{if(!e.target.closest(".search-wrap")&&!e.target.closest(".search-results")){userSearchGeneration++;$("#searchResults").classList.add("hidden")}});
+document.addEventListener("click",e=>{
+ if(!e.target.closest(".search-wrap")&&!e.target.closest(".search-results")){userSearchGeneration++;$("#searchResults").classList.add("hidden")}
+ if(!e.target.closest(".conversation-actions"))document.querySelectorAll(".conversation-actions.open").forEach(actions=>{
+   actions.classList.remove("open");
+   actions.querySelector(".conversation-menu").setAttribute("aria-expanded","false");
+ });
+});
 restoreSession();

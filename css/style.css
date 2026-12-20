@@ -1779,17 +1779,64 @@ textarea.field {
   background: var(--brand-soft);
 }
 
-.delete-conversation {
+.conversation-actions {
+  position: relative;
+}
+
+.conversation-menu {
   width: 34px;
   height: 34px;
   flex: 0 0 34px;
+  border-color: transparent;
+  background: transparent;
   color: var(--muted);
 }
 
-.delete-conversation:hover,
-.delete-conversation:focus-visible {
-  background: var(--danger-soft);
+.conversation-menu-popover {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 5px);
+  right: 0;
+  display: none;
+  min-width: 120px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+
+.conversation-actions.open .conversation-menu-popover {
+  display: grid;
+}
+
+.conversation-menu-popover .delete-conversation-action {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
   color: var(--danger);
+  font-size: 11px;
+  text-align: left;
+}
+
+.conversation-menu-popover .delete-conversation-action:hover,
+.conversation-menu-popover .delete-conversation-action:focus-visible {
+  background: var(--danger-soft);
+}
+
+.conversation-menu-popover .delete-conversation-action:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.conversation-menu-popover .delete-conversation-action .icon {
+  width: 15px;
+  height: 15px;
 }
 
 .conversation-item .avatar {
