@@ -60,7 +60,7 @@ Contract và dữ liệu demo hiện dùng `code` để định danh user. Các 
 | `POST /posts` | JSON `{ "content": "...", "visibility": "Public" }` hoặc multipart `content`, `visibility`, `images` lặp lại và tối đa một `videos` | Đọc `id`, `author.code` (nếu công khai), `images`, `videos` (hoặc `media`), `createdAt`, các count và trạng thái like; Frontend đánh dấu bài vừa tạo là của người hiện tại. |
 | `GET /posts/{postId}/comments`, `POST /posts/{postId}/comments`, `PUT /comments/{commentId}`, `DELETE /comments/{commentId}` | GET phân trang; POST JSON `{ "content": "...", "parentCommentId": null }` hoặc multipart gồm trường đó cùng `images`/`videos`; khi chọn ẩn danh, thêm `isAnonymous: true`; PUT JSON `{ "content": "..." }`; DELETE không body | Đọc `id`, `postId`, `parentCommentId`, `content`, `isAnonymous`, `isOwnedByCurrentUser`, `author` (chỉ comment không ẩn danh), `images`/`videos` (hoặc `media`), `createdAt`, `total`; PUT trả comment đã cập nhật. |
 | `POST/DELETE /posts/{postId}/likes` | POST/DELETE không body | Đọc `likeCount`, `isLikedByCurrentUser` nếu response có body. |
-| `GET /conversations?page=1&pageSize=50`, `POST /conversations`, `GET/POST /conversations/{conversationId}/messages` | Tạo hội thoại JSON `{ "code": "..." }`; tin nhắn JSON hoặc multipart `content` + `file` | Đọc ID hội thoại/tin nhắn, `otherUser.code`, `sender.code`, `content`, `createdAt`, `attachment`. |
+| `GET /conversations?page=1&pageSize=50`, `POST /conversations`, `DELETE /conversations/{conversationId}`, `GET/POST /conversations/{conversationId}/messages` | Tạo hội thoại JSON `{ "code": "..." }`; xóa hội thoại khỏi danh sách của user đang đăng nhập; gửi tin nhắn JSON hoặc multipart `content` + `file` | Đọc ID hội thoại/tin nhắn, `otherUser.code`, `sender.code`, `content`, `createdAt`, `attachment`; DELETE trả `204`. |
 | `GET /conversations/{conversationId}/messages/after?afterMessageId={messageId}` | Polling 5 giây khi tab chat hiển thị; dùng `0` nếu chưa có tin | Đọc danh sách tin mới có `id`; ID tin nhắn không phải mã user. |
 | `GET /messages/{messageId}/attachment` | GET binary, gửi JWT | Đọc response Blob và `Content-Disposition` để tải file. |
 | `GET /groups?page=1&pageSize=50`, `GET /groups/{groupId}`, `POST /groups/{groupId}/members`, `GET/POST /groups/{groupId}/posts` | Query phân trang; tham gia không body; tạo bài JSON `{ "content": "..." }` | Đọc ID nhóm/bài viết, `schoolName`, `memberCount`, `isMember`, `canPost`, `author.code`. |
@@ -781,6 +781,10 @@ Tạo hoặc lấy hội thoại cá nhân với user được định danh bằ
 
 Response `200` hoặc `201`: trả conversation theo cấu trúc GET. Backend xác định người gọi từ JWT, không nhận `senderCode` hoặc ID user trong body; người chưa đăng nhập nhận `401`, người nhận không hợp lệ nhận `400`/`404`.
 
+### DELETE `/conversations/{conversationId}`
+
+Xóa hội thoại khỏi danh sách của user đang đăng nhập; Frontend gửi `conversationId` và JWT, không gửi ID user trong body. Backend chỉ ẩn/xóa liên kết hội thoại của người gọi: không xóa tin nhắn, không ảnh hưởng hội thoại hoặc lịch sử tin nhắn của người còn lại; các lần GET danh sách sau đó không trả hội thoại đã xóa cho người gọi. Thành công trả `204`; trả `401` nếu chưa đăng nhập, `403` nếu người gọi không phải thành viên và `404` nếu hội thoại không tồn tại hoặc không thể truy cập.
+
 ### GET `/conversations/{conversationId}/messages?page=1&pageSize=50`
 
 Trả lịch sử theo thứ tự thời gian tăng dần. Mỗi message:
@@ -869,18 +873,6 @@ Access-Control-Expose-Headers: Content-Disposition
 ```
 
 Video playback có thể gọi URL ký trực tiếp từ `<video>`; URL đó cần hỗ trợ `Range`, trả `206` với `Content-Range` khi có yêu cầu, và giữ đúng `Content-Type`. API download có JWT vẫn là luồng tải file chính thức và không được thay bằng URL công khai.
-
-### PUT `/messages/{messageId}`
-
-Sửa tin nhắn văn bản của chính mình:
-
-```json
-{ "content": "Nội dung đã sửa" }
-```
-
-### DELETE `/messages/{messageId}`
-
-Xóa tin nhắn theo quyền Backend; Response `204`.
 
 ### PATCH `/conversations/{conversationId}/read`
 
@@ -982,6 +974,7 @@ Thứ tự middleware cần phù hợp với cấu hình ứng dụng. Khi deplo
 - [ ] Chỉ chủ bài có thể chấp nhận yêu cầu ghép đôi.
 - [ ] Chỉ thành viên hội thoại đọc được tin nhắn.
 - [ ] Bắt đầu hội thoại từ hồ sơ, tìm conversation, gửi text và nhận tin qua polling.
+- [ ] Xóa một hội thoại khỏi danh sách của user hiện tại; xác nhận người còn lại vẫn có lịch sử tin nhắn.
 - [ ] Upload/download ảnh, video và tài liệu cho phép; từ chối sai loại, ảnh/tài liệu >10 MiB hoặc video >50 MiB.
 - [ ] Video stream trả đúng MIME, hỗ trợ Range/206 và URL playback hợp lệ; download attachment cần JWT.
 - [ ] Người dùng chỉ xem được thông báo của chính mình.
@@ -1021,7 +1014,7 @@ xDTU-Frontend/
 | Đăng nhập/đăng xuất | Có chế độ demo mặc định; API login và lấy hồ sơ được định nghĩa, chưa thể thử với Backend. |
 | Bảng tin/bài viết | Demo và call-site API cho tạo text/ảnh/video, preview/xóa media, xem ảnh lớn, HTML5 video, sửa/xóa bài của mình, like/unlike, công khai/ẩn danh. |
 | Bình luận | Demo và call-site API cho danh sách, trả lời lồng nhau, tạo/xóa comment, đính kèm ảnh/video và gửi yêu cầu bình luận ẩn danh; API và hỗ trợ `isAnonymous` chưa được Backend xác minh. |
-| Chat cá nhân | Demo và call-site API cho danh sách/tìm hội thoại, lịch sử, gửi text/ảnh/video/tài liệu, polling, preview, tải Blob có JWT. |
+| Chat cá nhân | Demo và call-site API cho danh sách/tìm/xóa hội thoại riêng theo user, lịch sử, gửi text/ảnh/video/tài liệu, polling, preview, tải Blob có JWT. Không có thao tác xóa, thu hồi hoặc chỉnh sửa tin nhắn. |
 | Nhóm | Demo và call-site API cho danh sách, chi tiết, tham gia, đọc/đăng bài văn bản trong nhóm. |
 | Hồ sơ/tìm kiếm | Demo và call-site API cho xem hồ sơ theo `code`, danh sách bài, sửa thông tin, đổi avatar và tìm kiếm user. |
 | Chợ, ghép đôi, tìm bạn, thông báo | Hiện là giao diện/placeholder; chưa có luồng dữ liệu hoàn chỉnh trong Frontend. |

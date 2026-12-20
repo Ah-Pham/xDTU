@@ -6,6 +6,7 @@ const state = {
   pendingCommentImages: [], pendingCommentVideo: null,
   conversations: [], messagesByConversation: {}, activeConversationId: null,
   conversationQuery: "", chatError: "", messageDraft: "", messageAttachment: null,
+  deletingConversationIds: new Set(),
   conversationsLoading: false, messagesLoading: false, pollTimer: null, pollInFlight: false,
   groups: [], groupPosts: [], groupError: "", groupsLoading: false, profileError: ""
 };
@@ -596,10 +597,14 @@ function renderConversations(){
       lastMessage?.attachment?.fileName?`Đã gửi tệp: ${lastMessage.attachment.fileName}`
       :lastMessage?.messageType==="Image"?"Đã gửi ảnh":"Chưa có tin nhắn"
     );
-    return `<button class="conversation-item ${active?"active":""}" type="button" data-conversation-id="${escapeHtml(item.id)}">
-      ${avatar(user,true)}<span class="conversation-summary"><strong>${escapeHtml(displayName(user))}</strong><small>${escapeHtml(preview)}</small></span>
-      <span class="conversation-meta">${item.unreadCount?`<i class="unread-badge">${item.unreadCount}</i>`:""}<time>${formatTime(lastMessage?.createdAt)}</time></span>
-    </button>`;
+    const deleting=state.deletingConversationIds.has(String(item.id));
+    return `<div class="conversation-entry">
+      <button class="conversation-item ${active?"active":""}" type="button" data-conversation-id="${escapeHtml(item.id)}">
+        ${avatar(user,true)}<span class="conversation-summary"><strong>${escapeHtml(displayName(user))}</strong><small>${escapeHtml(preview)}</small></span>
+        <span class="conversation-meta">${item.unreadCount?`<i class="unread-badge">${item.unreadCount}</i>`:""}<time>${formatTime(lastMessage?.createdAt)}</time></span>
+      </button>
+      <button class="delete-conversation icon-btn" type="button" data-conversation-id="${escapeHtml(item.id)}" aria-label="Xóa cuộc trò chuyện với ${escapeHtml(displayName(user))}" title="Xóa cuộc trò chuyện" ${deleting?"disabled":""}>${icon("trash")}</button>
+    </div>`;
   }).join("");
 }
 function renderMessage(message){
@@ -1028,6 +1033,7 @@ function bindChatActions(){
    document.querySelectorAll(".conversation-item").forEach(item=>{item.hidden=!item.textContent.toLocaleLowerCase("vi").includes(query)});
  });
  document.querySelectorAll(".conversation-item").forEach(button=>button.addEventListener("click",()=>openConversation(button.dataset.conversationId)));
+ document.querySelectorAll(".delete-conversation").forEach(button=>button.addEventListener("click",()=>deleteConversation(button.dataset.conversationId)));
  $("#messageDraft")?.addEventListener("input",event=>{state.messageDraft=event.target.value});
  $("#messageFileButton")?.addEventListener("click",()=>$("#messageFileInput").click());
  $("#messageFileInput")?.addEventListener("change",event=>{
@@ -1077,6 +1083,33 @@ async function openConversation(conversationId){
    state.messagesLoading=false;
    renderPage();scrollMessageHistory();startMessagePolling();
  }catch(err){state.messagesLoading=false;state.chatError=err.message;renderPage()}
+}
+async function deleteConversation(conversationId){
+ const conversation=state.conversations.find(item=>String(item.id)===String(conversationId));
+ if(!conversation||state.deletingConversationIds.has(String(conversationId)))return;
+ const userName=displayName(conversation.otherUser||{});
+ if(!await confirmDialog("Xóa cuộc trò chuyện?",`Cuộc trò chuyện với ${userName} sẽ bị xóa khỏi danh sách của bạn. Người kia vẫn giữ lịch sử tin nhắn.`))return;
+ const id=String(conversation.id);
+ state.deletingConversationIds.add(id);
+ renderPage();
+ try{
+   if(!state.demo)await Api.delete(`/conversations/${encodeURIComponent(conversation.id)}`);
+   state.conversations=state.conversations.filter(item=>String(item.id)!==id);
+   delete state.messagesByConversation[conversation.id];
+   if(String(state.activeConversationId)===id){
+     if(state.messageAttachment)revokePreview(state.messageAttachment.previewUrl);
+     state.messageAttachment=null;state.messageDraft="";state.chatError="";state.messagesLoading=false;
+     if(state.pollTimer)clearInterval(state.pollTimer);
+     state.pollTimer=null;state.activeConversationId=state.conversations[0]?.id??null;
+     renderPage();
+     if(state.page==="messages"&&state.activeConversationId!==null)await openConversation(state.activeConversationId);
+   }else renderPage();
+   toast("Đã xóa cuộc trò chuyện khỏi danh sách của bạn.");
+ }catch(err){toast(err.message)}
+ finally{
+   state.deletingConversationIds.delete(id);
+   renderPage();
+ }
 }
 function startMessagePolling(){
  if(state.pollTimer)clearInterval(state.pollTimer);
