@@ -1089,9 +1089,11 @@ async function loadConversations(){
 async function openConversation(conversationId){
  if(String(state.activeConversationId)!==String(conversationId)&&state.messageAttachment){revokePreview(state.messageAttachment.previewUrl);state.messageAttachment=null}
  state.activeConversationId=conversationId;state.chatError="";state.messageDraft="";
+ const markReadPromise=markConversationRead(conversationId);
  if(!state.demo)state.messagesLoading=true;
  renderPage();
  if(state.demo){
+   await markReadPromise;
    state.messagesLoading=false;
    startMessagePolling();
    return;
@@ -1101,9 +1103,23 @@ async function openConversation(conversationId){
    const normalized=responseItems(messages).map(normalizeMessage);
    if(normalized.some(message=>String(message.conversationId)!==String(conversationId)))throw new Error("Backend trả về tin nhắn thuộc hội thoại khác.");
    state.messagesByConversation[conversationId]=normalized;
+   await markReadPromise;
    state.messagesLoading=false;
    renderPage();scrollMessageHistory();startMessagePolling();
- }catch(err){state.messagesLoading=false;state.chatError=err.message;renderPage()}
+ }catch(err){await markReadPromise;state.messagesLoading=false;state.chatError=err.message;renderPage()}
+}
+async function markConversationRead(conversationId){
+ const conversation=state.conversations.find(item=>String(item.id)===String(conversationId));
+ if(!conversation)return;
+ if(!state.demo){
+   try{
+     await Api.patch(`/conversations/${encodeURIComponent(conversationId)}/read`);
+   }catch(err){
+     toast(`Không thể đánh dấu hội thoại đã đọc: ${err.message}`);
+     return;
+   }
+ }
+ conversation.unreadCount=0;
 }
 async function deleteConversation(conversationId){
  const conversation=state.conversations.find(item=>String(item.id)===String(conversationId));

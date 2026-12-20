@@ -876,7 +876,7 @@ Video playback có thể gọi URL ký trực tiếp từ `<video>`; URL đó c�
 
 ### PATCH `/conversations/{conversationId}/read`
 
-Đánh dấu hội thoại đã đọc; Response `204`.
+Frontend gọi khi người dùng mở/chọn hội thoại; gửi `conversationId` trên URL và JWT Bearer, không gửi body. Backend xác định người gọi từ JWT, đánh dấu hội thoại đã đọc và trả `204 No Content`.
 
 ## 14. Phân quyền Backend – các điểm không được bỏ qua
 
