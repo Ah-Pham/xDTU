@@ -117,12 +117,30 @@ const ICON_PATHS={
   chevronLeft:'<path d="m15 18-6-6 6-6"/>',
   send:'<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
   alert:'<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
-  check:'<path d="m20 6-11 11-5-5"/>'
+  check:'<path d="m20 6-11 11-5-5"/>',
+  cpu:'<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/>',
+  zap:'<path d="m13 2-3 8h7l-6 12 2-9H6l7-11Z"/>',
+  heartPulse:'<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"/><path d="M3 12h4l2-3 3 6 2-3h7"/>',
+  chart:'<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-5 5"/>',
+  compass:'<circle cx="12" cy="12" r="10"/><path d="m16.2 7.8-2.1 6.3-6.3 2.1 2.1-6.3 6.3-2.1Z"/>',
+  building:'<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/>'
 };
 function icon(name,className="icon"){
  const paths=ICON_PATHS[name];
  if(!paths)throw new Error(`Icon không được hỗ trợ: ${name}`);
  return `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
+}
+function groupIcon(group){
+ const name=`${group.schoolName||""} ${group.name||""}`.toLocaleLowerCase("vi");
+ if(name.includes("máy tính"))return "cpu";
+ if(name.includes("công nghệ")||name.includes("kĩ thuật")||name.includes("kỹ thuật"))return "zap";
+ if(name.includes("y dược"))return "heartPulse";
+ if(name.includes("kinh tế"))return "chart";
+ if(name.includes("ngôn ngữ")||name.includes("nhân văn"))return "bookOpen";
+ if(name.includes("quốc tế"))return "globe";
+ if(name.includes("du lịch"))return "compass";
+ if(name.includes("nam khê"))return "building";
+ return "users";
 }
 function toast(message){const el=$("#toast");el.textContent=message;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2600)}
 function initials(name="x"){return name.trim().split(/\s+/).slice(-2).map(x=>x[0]).join("").toUpperCase()}
@@ -474,7 +492,7 @@ function renderGroupDetail(group){
    :state.groupPosts.length?state.groupPosts.map(renderGroupPost).join("")
      :emptyState("Chưa có bài viết","Hãy bắt đầu cuộc trò chuyện trong nhóm này.");
  return `<button class="btn btn-secondary group-back" id="backToGroups">${icon("chevronLeft")}Danh sách nhóm</button>
-   <section class="card group-detail"><div class="tile-icon">${icon("users")}</div>
+   <section class="card group-detail"><div class="tile-icon">${icon(groupIcon(group))}</div>
      <h2>${escapeHtml(group.name)}</h2>
      <p class="muted">${escapeHtml(group.description||"Không gian trao đổi của sinh viên.")}</p>
      <div class="group-stats"><span>${Number(group.memberCount)||0} thành viên</span><span>${escapeHtml(group.schoolName||"")}</span></div>
@@ -490,7 +508,7 @@ function renderGroupCard(group){
    :canAccess?`<button class="btn btn-primary join-group" data-group-id="${escapeHtml(group.id)}">Tham gia</button>`
      :'<span class="muted small-text">Không thuộc đơn vị</span>';
  return `<article class="tile group-card">
-   <div class="tile-icon">${icon("users")}</div><strong>${escapeHtml(group.name)}</strong>
+   <div class="tile-icon">${icon(groupIcon(group))}</div><strong>${escapeHtml(group.name)}</strong>
    <small>${escapeHtml(group.schoolName||"")} · ${Number(group.memberCount)||0} thành viên</small>
    <div class="group-card-actions">
      <button class="btn btn-secondary group-open" data-group-id="${escapeHtml(group.id)}" ${canAccess?"":"disabled"}>Xem nhóm</button>

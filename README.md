@@ -521,6 +521,8 @@ Trả object phân trang với `items` gồm:
 
 `id` là ID nhóm, được giữ nguyên và không phải định danh user.
 
+Frontend chọn biểu tượng SVG theo tên nhóm trong danh sách hiện có; API không cần trả thêm trường URL biểu tượng. Tên nhóm không khớp danh sách sẽ dùng biểu tượng mặc định.
+
 ### GET `/groups/{groupId}`
 
 Trả thông tin chi tiết nhóm theo cùng cấu trúc một phần tử GET `/groups`.
