@@ -12,7 +12,7 @@ const state = {
 };
 const demoUser = {
   code: "SV000001", fullName: "Nguyễn Minh Anh", displayName: "Nguyễn Minh Anh",
-  role: "Sinh viên", school: "Khoa học Máy tính", major: "Kỹ thuật phần mềm",
+  role: "Sinh viên", schoolId: 1, school: "Khoa học Máy tính", major: "Kỹ thuật phần mềm",
   hometown: "Đà Nẵng", birthDate: "", avatarUrl: "", bio: "Chào mừng bạn đến với xDTU!",
   interests: "", relationshipStatus: "", followerCount: 128, postCount: 3, nicknameEnabled: false
 };
@@ -37,14 +37,14 @@ const demoMessages={
   ]
 };
 const demoGroups=[
-  {id:1,name:"Khoa học Máy tính",description:"Không gian chia sẻ học tập và hoạt động của Khoa học Máy tính.",schoolName:"Khoa học Máy tính",memberCount:128,isMember:false,canPost:false},
-  {id:2,name:"Công nghệ",description:"Cộng đồng sinh viên khối ngành Công nghệ.",schoolName:"Công nghệ",memberCount:96,isMember:false,canPost:false},
-  {id:3,name:"Y Dược",description:"Cộng đồng sinh viên Y Dược.",schoolName:"Y Dược",memberCount:182,isMember:false,canPost:false},
-  {id:4,name:"Kinh tế",description:"Cộng đồng sinh viên Kinh tế.",schoolName:"Kinh tế",memberCount:143,isMember:false,canPost:false},
-  {id:5,name:"Ngôn ngữ - Xã hội Nhân văn",description:"Cộng đồng sinh viên Ngôn ngữ và Xã hội Nhân văn.",schoolName:"Ngôn ngữ - Xã hội Nhân văn",memberCount:87,isMember:false,canPost:false},
-  {id:6,name:"Đào tạo Quốc tế",description:"Cộng đồng sinh viên chương trình quốc tế.",schoolName:"Đào tạo Quốc tế",memberCount:64,isMember:false,canPost:false},
-  {id:7,name:"Du lịch",description:"Cộng đồng sinh viên Du lịch.",schoolName:"Du lịch",memberCount:91,isMember:false,canPost:false},
-  {id:8,name:"Đoàn Quản lý Nam Khê",description:"Cộng đồng sinh viên Đoàn Quản lý Nam Khê.",schoolName:"Đoàn Quản lý Nam Khê",memberCount:53,isMember:false,canPost:false}
+  {id:1,schoolId:1,name:"Khoa học Máy tính",description:"Không gian chia sẻ học tập và hoạt động của Khoa học Máy tính.",schoolName:"Khoa học Máy tính",memberCount:128,canPost:true},
+  {id:2,schoolId:2,name:"Công nghệ",description:"Cộng đồng sinh viên khối ngành Công nghệ.",schoolName:"Công nghệ",memberCount:96,canPost:false},
+  {id:3,schoolId:3,name:"Y Dược",description:"Cộng đồng sinh viên Y Dược.",schoolName:"Y Dược",memberCount:182,canPost:false},
+  {id:4,schoolId:4,name:"Kinh tế",description:"Cộng đồng sinh viên Kinh tế.",schoolName:"Kinh tế",memberCount:143,canPost:false},
+  {id:5,schoolId:5,name:"Ngôn ngữ - Xã hội Nhân văn",description:"Cộng đồng sinh viên Ngôn ngữ và Xã hội Nhân văn.",schoolName:"Ngôn ngữ - Xã hội Nhân văn",memberCount:87,canPost:false},
+  {id:6,schoolId:6,name:"Đào tạo Quốc tế",description:"Cộng đồng sinh viên chương trình quốc tế.",schoolName:"Đào tạo Quốc tế",memberCount:64,canPost:false},
+  {id:7,schoolId:7,name:"Du lịch",description:"Cộng đồng sinh viên Du lịch.",schoolName:"Du lịch",memberCount:91,canPost:false},
+  {id:8,schoolId:8,name:"Đoàn Quản lý Nam Khê",description:"Cộng đồng sinh viên Đoàn Quản lý Nam Khê.",schoolName:"Đoàn Quản lý Nam Khê",memberCount:53,canPost:false}
 ];
 const demoGroupPosts={
   1:[
@@ -155,8 +155,11 @@ function normalizeUser(user){
   return {...normalized,fullName:user.fullName||user.displayName||"",displayName:user.displayName||user.fullName||"",school:user.school||user.schoolName||"",birthDate:user.birthDate||user.dateOfBirth||""};
 }
 function normalizeGroup(group){
-  if(!group||group.id==null||typeof group.name!=="string"||typeof group.schoolName!=="string")throw new Error("Backend trả về nhóm thiếu id, name hoặc schoolName.");
+  if(!group||group.id==null||group.schoolId==null||typeof group.name!=="string"||typeof group.schoolName!=="string"||typeof group.canPost!=="boolean")throw new Error("Backend trả về nhóm thiếu id, schoolId, name, schoolName hoặc canPost.");
   return {...group};
+}
+function canAccessGroup(group){
+  return group?.schoolId!=null&&state.user?.schoolId!=null&&String(group.schoolId)===String(state.user.schoolId);
 }
 function responseItems(response){
   if(Array.isArray(response))return response;
@@ -257,6 +260,7 @@ $("#loginForm").addEventListener("submit", async e=>{
 });
 function initializeSession(user){
   user=normalizeUser(user);
+  if(user.schoolId==null)throw new Error("Backend trả về hồ sơ không có schoolId.");
   state.user=user;
   state.page="feed";state.activeGroup=null;state.groupError="";state.groupsLoading=false;state.profileError="";
   state.posts=state.demo?demoPosts.map(post=>normalizePost({...post,author:post.author.code===demoUser.code?user:post.author})):[];
@@ -478,12 +482,7 @@ function renderGroups(){
  </div></div><div class="tile-grid">${state.groups.map(renderGroupCard).join("")}</div>`;
 }
 function renderGroupDetail(group){
- const membership=group.isMember
-   ?'<span class="badge badge-success">Đã tham gia</span>'
-   :group.schoolName===state.user.school
-     ?`<button class="btn btn-primary join-group" data-group-id="${escapeHtml(group.id)}">Tham gia nhóm</button>`
-     :'<span class="muted small-text">Nhóm dành cho đơn vị khác</span>';
- const composer=group.canPost?`<form id="groupPostForm" class="card group-post-form">
+ const composer=canAccessGroup(group)&&group.canPost?`<form id="groupPostForm" class="card group-post-form">
    <label for="groupPostContent">Chia sẻ với nhóm</label>
    <textarea id="groupPostContent" class="field" rows="3" maxlength="5000" placeholder="Viết nội dung bài đăng..."></textarea>
    <button class="btn btn-primary" type="submit">Đăng bài trong nhóm</button>
@@ -496,23 +495,18 @@ function renderGroupDetail(group){
      <h2>${escapeHtml(group.name)}</h2>
      <p class="muted">${escapeHtml(group.description||"Không gian trao đổi của sinh viên.")}</p>
      <div class="group-stats"><span>${Number(group.memberCount)||0} thành viên</span><span>${escapeHtml(group.schoolName||"")}</span></div>
-     ${membership}
    </section>
    ${composer}
    <div class="feed-heading"><div><div class="eyebrow">TRAO ĐỔI NHÓM</div><h3>Bài viết trong nhóm</h3></div></div>
    ${state.groupError?`<div class="error-state">${escapeHtml(state.groupError)}</div>`:""}${posts}`;
 }
 function renderGroupCard(group){
- const canAccess=group.schoolName===state.user.school;
- const membership=group.isMember?'<span class="badge badge-success">Đã tham gia</span>'
-   :canAccess?`<button class="btn btn-primary join-group" data-group-id="${escapeHtml(group.id)}">Tham gia</button>`
-     :'<span class="muted small-text">Không thuộc đơn vị</span>';
+ const canAccess=canAccessGroup(group);
  return `<article class="tile group-card">
    <div class="tile-icon">${icon(groupIcon(group))}</div><strong>${escapeHtml(group.name)}</strong>
    <small>${escapeHtml(group.schoolName||"")} · ${Number(group.memberCount)||0} thành viên</small>
    <div class="group-card-actions">
      <button class="btn btn-secondary group-open" data-group-id="${escapeHtml(group.id)}" ${canAccess?"":"disabled"}>Xem nhóm</button>
-     ${membership}
    </div>
  </article>`;
 }
@@ -550,29 +544,20 @@ async function loadGroups(){
 }
 async function openGroup(groupId){
  const group=state.groups.find(item=>String(item.id)===String(groupId));
- if(!group||group.schoolName!==state.user.school){toast("Bạn không thuộc đơn vị trực thuộc này");return}
+ if(!group||!canAccessGroup(group)){toast("Bạn không thuộc đơn vị trực thuộc này");return}
  state.activeGroup=group.id;state.groupError="";
  if(!state.demo){
   state.groupsLoading=true;state.groupPosts=[];renderPage();
   try{
    const detail=normalizeGroup(await Api.get(`/groups/${encodeURIComponent(group.id)}`));
-   const posts=await Api.get(`/groups/${encodeURIComponent(group.id)}/posts?page=1&pageSize=20`);
    if(String(detail.id)!==String(group.id))throw new Error("Backend trả về thông tin sai nhóm.");
+   if(!canAccessGroup(detail))throw new Error("Bạn không thuộc đơn vị trực thuộc này");
+   const posts=await Api.get(`/groups/${encodeURIComponent(group.id)}/posts?page=1&pageSize=20`);
    Object.assign(group,detail);
    state.groupPosts=responseItems(posts).map(normalizePost);state.groupsLoading=false;
   }catch(error){state.groupsLoading=false;state.groupError=error.message}
  }else state.groupPosts=createDemoGroupPosts(group.id,state.user);
  renderPage();
-}
-async function joinGroup(groupId){
- const group=state.groups.find(item=>String(item.id)===String(groupId));
- if(!group||group.schoolName!==state.user.school){toast("Bạn không thuộc đơn vị trực thuộc này");return}
- try{
-  const result=state.demo?{isMember:true,memberCount:(Number(group.memberCount)||0)+1}:await Api.post(`/groups/${encodeURIComponent(group.id)}/members`);
-  if(!result||result.isMember!==true||!Number.isFinite(result.memberCount))throw new Error("Backend không trả về trạng thái tham gia nhóm hợp lệ.");
-  group.isMember=result.isMember;group.memberCount=result.memberCount;group.canPost=result.canPost??result.isMember;
-  toast("Đã tham gia nhóm.");renderPage();
- }catch(error){toast(error.message)}
 }
 async function submitGroupPost(event){
  event.preventDefault();
@@ -581,7 +566,7 @@ async function submitGroupPost(event){
  const submit=$("#groupPostForm").querySelector('[type="submit"]');
  submit.disabled=true;submit.textContent="Đang đăng...";
  const group=state.groups.find(item=>String(item.id)===String(state.activeGroup));
- if(!group?.canPost){submit.disabled=false;submit.textContent="Đăng bài trong nhóm";toast("Bạn không có quyền đăng bài trong nhóm này.");return}
+ if(!group||!canAccessGroup(group)||!group.canPost){submit.disabled=false;submit.textContent="Đăng bài trong nhóm";toast("Bạn không có quyền đăng bài trong nhóm này.");return}
  try{
   const post=state.demo?{id:Date.now(),author:state.user,content,createdAt:"Vừa xong"}:normalizePost(await Api.post(`/groups/${encodeURIComponent(group.id)}/posts`,{content}));
   if(!post||post.id===undefined||post.author?.code!==state.user.code)throw new Error("Backend không trả về bài viết nhóm hợp lệ.");
@@ -706,7 +691,6 @@ function bindPageActions(){
    state.pendingPostVideo=null;renderPendingPostVideo();
  }));
  document.querySelectorAll(".group-open").forEach(button=>button.addEventListener("click",()=>openGroup(button.dataset.groupId)));
- document.querySelectorAll(".join-group").forEach(button=>button.addEventListener("click",()=>joinGroup(button.dataset.groupId)));
  $("#backToGroups")?.addEventListener("click",()=>{state.activeGroup=null;state.groupError="";renderPage()});
  $("#groupPostForm")?.addEventListener("submit",submitGroupPost);
  $("#editProfile")?.addEventListener("click",openProfileModal);

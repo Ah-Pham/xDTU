@@ -55,7 +55,7 @@ Contract và dữ liệu demo hiện dùng `code` để định danh user. Các 
 | Method và endpoint | Request Frontend gửi | Response/dữ liệu Frontend đang dùng |
 |---|---|---|
 | `POST /auth/login` | JSON `{ "code": "...", "password": "..." }` | Đọc trường `token`. Sau đó Frontend gọi `GET /users/me`. |
-| `GET /users/me` | Không có body; gửi JWT đã lưu khi mở lại trang để khôi phục phiên | Đọc `code`, `fullName`, `displayName`, `role`, `school`/`schoolName`, `birthDate`/`dateOfBirth`, `hometown`, `major`, `avatarUrl`, `nickname`, `nicknameEnabled`, `interests`, `relationshipStatus`, `bio`, `postCount`, `followerCount`. |
+| `GET /users/me` | Không có body; gửi JWT đã lưu khi mở lại trang để khôi phục phiên | Đọc `code`, `fullName`, `displayName`, `role`, `schoolId`, `school`/`schoolName`, `birthDate`/`dateOfBirth`, `hometown`, `major`, `avatarUrl`, `nickname`, `nicknameEnabled`, `interests`, `relationshipStatus`, `bio`, `postCount`, `followerCount`. |
 | `GET /posts/feed` | Không có query phân trang hiện tại | Client chấp nhận array/`items`; đọc `id`, `content`, `createdAt`, `visibility`/`scope`, `group`, counts, `isLikedByCurrentUser`, `isOwnedByCurrentUser` và `author.code` khi không ẩn danh. |
 | `POST /posts` | JSON `{ "content": "...", "visibility": "Public" }` hoặc multipart `content`, `visibility`, `images` lặp lại và tối đa một `videos` | Đọc `id`, `author.code` (nếu công khai), `images`, `videos` (hoặc `media`), `createdAt`, các count và trạng thái like; Frontend đánh dấu bài vừa tạo là của người hiện tại. |
 | `GET /posts/{postId}/comments`, `POST /posts/{postId}/comments`, `PUT /comments/{commentId}`, `DELETE /comments/{commentId}` | GET phân trang; POST JSON `{ "content": "...", "parentCommentId": null }` hoặc multipart gồm trường đó cùng `images`/`videos`; khi chọn ẩn danh, thêm `isAnonymous: true`; PUT JSON `{ "content": "..." }`; DELETE không body | Đọc `id`, `postId`, `parentCommentId`, `content`, `isAnonymous`, `isOwnedByCurrentUser`, `author` (chỉ comment không ẩn danh), `images`/`videos` (hoặc `media`), `createdAt`, `total`; PUT trả comment đã cập nhật. |
@@ -63,7 +63,7 @@ Contract và dữ liệu demo hiện dùng `code` để định danh user. Các 
 | `GET /conversations?page=1&pageSize=50`, `POST /conversations`, `DELETE /conversations/{conversationId}`, `GET/POST /conversations/{conversationId}/messages` | Tạo hội thoại JSON `{ "code": "..." }`; xóa hội thoại khỏi danh sách của user đang đăng nhập; gửi tin nhắn JSON hoặc multipart `content` + `file` | Đọc ID hội thoại/tin nhắn, `otherUser.code`, `sender.code`, `content`, `createdAt`, `attachment`; DELETE trả `204`. |
 | `GET /conversations/{conversationId}/messages/after?afterMessageId={messageId}` | Polling 5 giây khi tab chat hiển thị; dùng `0` nếu chưa có tin | Đọc danh sách tin mới có `id`; ID tin nhắn không phải mã user. |
 | `GET /messages/{messageId}/attachment` | GET binary, gửi JWT | Đọc response Blob và `Content-Disposition` để tải file. |
-| `GET /groups?page=1&pageSize=50`, `GET /groups/{groupId}`, `POST /groups/{groupId}/members`, `GET/POST /groups/{groupId}/posts` | Query phân trang; tham gia không body; tạo bài JSON `{ "content": "..." }` | Đọc ID nhóm/bài viết, `schoolName`, `memberCount`, `isMember`, `canPost`, `author.code`. |
+| `GET /groups?page=1&pageSize=50`, `GET /groups/{groupId}`, `GET/POST /groups/{groupId}/posts` | Query phân trang; tạo bài JSON `{ "content": "..." }` | Đọc ID nhóm/bài viết, `schoolId`, `schoolName`, `memberCount`, `canPost`, `author.code`. |
 | `GET /users/{code}`, `GET /users/{code}/posts`, `PUT /users/me/avatar` | Mã user trong URL; avatar multipart trường `avatar` | Đọc hồ sơ, trạng thái `isFollowing`, `avatarUrl` và danh sách bài viết của user. |
 | `POST/DELETE /users/{code}/follow` | Mã user trong URL; không có body | POST theo dõi; DELETE bỏ theo dõi. Frontend chỉ cần status thành công (`201`/`200` và `204` tương ứng). |
 | `GET /users/{code}/followers`, `GET /users/{code}/following` | Mã user trong URL và query `page`/`pageSize` | Đọc danh sách phân trang; mỗi user phải có `code`. |
@@ -505,11 +505,11 @@ Trả object phân trang với `items` gồm:
   "items": [
     {
       "id": 12,
+      "schoolId": 1,
       "name": "Khoa học Máy tính",
       "description": "Không gian sinh viên khoa",
       "schoolName": "Khoa học Máy tính",
       "memberCount": 120,
-      "isMember": true,
       "canPost": true
     }
   ],
@@ -521,15 +521,13 @@ Trả object phân trang với `items` gồm:
 
 `id` là ID nhóm, được giữ nguyên và không phải định danh user.
 
+Nhóm không có trạng thái tham gia/rời nhóm. `schoolId` là ID đơn vị sở hữu nhóm; Backend tính `canPost` dựa trên `schoolId` chính thức của tài khoản đã kích hoạt và `schoolId` của nhóm. Frontend so sánh hai `schoolId` để bật/tắt quyền xem nhóm, và chỉ hiện khung đăng bài khi `canPost` là `true`.
+
 Frontend chọn biểu tượng SVG theo tên nhóm trong danh sách hiện có; API không cần trả thêm trường URL biểu tượng. Tên nhóm không khớp danh sách sẽ dùng biểu tượng mặc định.
 
 ### GET `/groups/{groupId}`
 
 Trả thông tin chi tiết nhóm theo cùng cấu trúc một phần tử GET `/groups`.
-
-### POST `/groups/{groupId}/members`
-
-Tham gia nhóm hiện có quyền tham gia. Body rỗng; Response `200` gồm `{ "isMember": true, "memberCount": 121 }`. Backend tự xác định user từ JWT và `code`.
 
 ### GET `/groups/{groupId}/posts?page=1&pageSize=20`
 
@@ -564,14 +562,13 @@ Frontend hiện đăng bài nhóm dạng văn bản bằng JSON. Response `201` 
 ### DELETE `/groups/{groupId}/posts/{postId}`
 
 **Quy tắc phân quyền bắt buộc:**
-- Backend lấy `schoolId` từ tài khoản đã xác thực.
-- Backend lấy `schoolId` của group.
+- Với mọi request đọc chi tiết/bài viết hoặc đăng, sửa, xóa bài trong nhóm, Backend lấy `schoolId` từ tài khoản đã xác thực và `schoolId` của group.
 - Nếu hai ID không trùng, trả `403` với message chính xác: `Bạn không thuộc đơn vị trực thuộc này`.
 - Không nhận `schoolId` người dùng gửi lên làm căn cứ phân quyền.
 - Bài group không xuất hiện trong bảng tin public và không xuất hiện ở group khác.
 - Trong trang cá nhân có thể hiển thị bài group mà người xem có quyền xem; nếu không có quyền thì không làm lộ nội dung.
-- Frontend chỉ hiển thị nút đăng bài khi API trả `canPost: true`; Backend vẫn phải xác minh quyền khi nhận request.
-- Lỗi tham gia/đọc/đăng bài cần dùng các status `401`, `403`, `404` hoặc `400` theo mục 4.4 và trả JSON lỗi thống nhất.
+- Frontend chỉ hiển thị nút đăng bài khi `schoolId` của tài khoản khớp `schoolId` của nhóm và API trả `canPost: true`; Backend vẫn phải xác minh quyền khi nhận request.
+- Không có API tham gia/rời nhóm. Lỗi đọc/đăng bài cần dùng các status `401`, `403`, `404` hoặc `400` theo mục 4.4 và trả JSON lỗi thống nhất.
 
 ## 9. Chợ xDTU – Pass đồ và mua bán
 
@@ -971,7 +968,7 @@ Thứ tự middleware cần phù hợp với cấu hình ứng dụng. Khi deplo
 - [ ] Tải avatar; multipart có boundary do trình duyệt tự thiết lập.
 - [ ] Người khác đơn vị nhận 403 và đúng thông báo.
 - [ ] Group không bị trộn với feed public.
-- [ ] Tham gia nhóm đủ điều kiện, đọc và đăng bài nhóm.
+- [ ] Đơn vị cùng `schoolId` xem/đăng được trong nhóm; đơn vị khác bị từ chối, không có luồng tham gia/rời nhóm.
 - [ ] Tin đã bán không thể mua tiếp.
 - [ ] Chỉ chủ bài có thể chấp nhận yêu cầu ghép đôi.
 - [ ] Chỉ thành viên hội thoại đọc được tin nhắn.
