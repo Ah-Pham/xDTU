@@ -37,14 +37,14 @@ const demoMessages={
   ]
 };
 const demoGroups=[
-  {id:1,schoolId:1,name:"Khoa học Máy tính",description:"Không gian chia sẻ học tập và hoạt động của Khoa học Máy tính.",schoolName:"Khoa học Máy tính",memberCount:128,canPost:true},
-  {id:2,schoolId:2,name:"Công nghệ",description:"Cộng đồng sinh viên khối ngành Công nghệ.",schoolName:"Công nghệ",memberCount:96,canPost:false},
-  {id:3,schoolId:3,name:"Y Dược",description:"Cộng đồng sinh viên Y Dược.",schoolName:"Y Dược",memberCount:182,canPost:false},
-  {id:4,schoolId:4,name:"Kinh tế",description:"Cộng đồng sinh viên Kinh tế.",schoolName:"Kinh tế",memberCount:143,canPost:false},
-  {id:5,schoolId:5,name:"Ngôn ngữ - Xã hội Nhân văn",description:"Cộng đồng sinh viên Ngôn ngữ và Xã hội Nhân văn.",schoolName:"Ngôn ngữ - Xã hội Nhân văn",memberCount:87,canPost:false},
-  {id:6,schoolId:6,name:"Đào tạo Quốc tế",description:"Cộng đồng sinh viên chương trình quốc tế.",schoolName:"Đào tạo Quốc tế",memberCount:64,canPost:false},
-  {id:7,schoolId:7,name:"Du lịch",description:"Cộng đồng sinh viên Du lịch.",schoolName:"Du lịch",memberCount:91,canPost:false},
-  {id:8,schoolId:8,name:"Đoàn Quản lý Nam Khê",description:"Cộng đồng sinh viên Đoàn Quản lý Nam Khê.",schoolName:"Đoàn Quản lý Nam Khê",memberCount:53,canPost:false}
+  {id:1,name:"Khoa học Máy tính",description:"Không gian chia sẻ học tập và hoạt động của Khoa học Máy tính.",schoolName:"Khoa học Máy tính",memberCount:128,canPost:true},
+  {id:2,name:"Công nghệ",description:"Cộng đồng sinh viên khối ngành Công nghệ.",schoolName:"Công nghệ",memberCount:96,canPost:false},
+  {id:3,name:"Y Dược",description:"Cộng đồng sinh viên Y Dược.",schoolName:"Y Dược",memberCount:182,canPost:false},
+  {id:4,name:"Kinh tế",description:"Cộng đồng sinh viên Kinh tế.",schoolName:"Kinh tế",memberCount:143,canPost:false},
+  {id:5,name:"Ngôn ngữ - Xã hội Nhân văn",description:"Cộng đồng sinh viên Ngôn ngữ và Xã hội Nhân văn.",schoolName:"Ngôn ngữ - Xã hội Nhân văn",memberCount:87,canPost:false},
+  {id:6,name:"Đào tạo Quốc tế",description:"Cộng đồng sinh viên chương trình quốc tế.",schoolName:"Đào tạo Quốc tế",memberCount:64,canPost:false},
+  {id:7,name:"Du lịch",description:"Cộng đồng sinh viên Du lịch.",schoolName:"Du lịch",memberCount:91,canPost:false},
+  {id:8,name:"Đoàn Quản lý Nam Khê",description:"Cộng đồng sinh viên Đoàn Quản lý Nam Khê.",schoolName:"Đoàn Quản lý Nam Khê",memberCount:53,canPost:false}
 ];
 const demoGroupPosts={
   1:[
@@ -155,11 +155,11 @@ function normalizeUser(user){
   return {...normalized,fullName:user.fullName||user.displayName||"",displayName:user.displayName||user.fullName||"",school:user.school||user.schoolName||"",birthDate:user.birthDate||user.dateOfBirth||""};
 }
 function normalizeGroup(group){
-  if(!group||group.id==null||group.schoolId==null||typeof group.name!=="string"||typeof group.schoolName!=="string"||typeof group.canPost!=="boolean")throw new Error("Backend trả về nhóm thiếu id, schoolId, name, schoolName hoặc canPost.");
+  if(!group||group.id==null||typeof group.name!=="string"||typeof group.schoolName!=="string"||typeof group.canPost!=="boolean")throw new Error("Backend trả về nhóm thiếu id, name, schoolName hoặc canPost.");
   return {...group};
 }
 function canAccessGroup(group){
-  return group?.schoolId!=null&&state.user?.schoolId!=null&&String(group.schoolId)===String(state.user.schoolId);
+  return group?.id!=null&&state.user?.schoolId!=null&&String(group.id)===String(state.user.schoolId);
 }
 function responseItems(response){
   if(Array.isArray(response))return response;
