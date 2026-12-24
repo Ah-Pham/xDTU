@@ -2,7 +2,7 @@ const $ = (selector) => document.querySelector(selector);
 const state = {
   user: null, page: "feed", posts: [], feedLoading: false, feedError: "", activeGroup: null, viewedProfile: null, profilePosts: null, profileConnections: null,
   demo: false, anonymousCommentsEnabled: true,
-  pendingPostImages: [], pendingPostVideo: null, commentsByPost: {}, commentAttachments: {},
+  pendingPostImages: [], pendingPostVideo: null, pendingGroupPostImages: [], pendingGroupPostVideo: null, commentsByPost: {}, commentAttachments: {},
   pendingCommentImages: [], pendingCommentVideo: null,
   conversations: [], messagesByConversation: {}, activeConversationId: null,
   conversationQuery: "", chatError: "", messageDraft: "", messageAttachment: null,
@@ -48,8 +48,8 @@ const demoGroups=[
 ];
 const demoGroupPosts={
   1:[
-    {id:101,author:{...demoUser,code:"SV000245",fullName:"Trần Gia Huy",displayName:"Trần Gia Huy"},content:"Chào mọi người, tuần này có buổi trao đổi về ASP.NET Core không?",createdAt:"Hôm nay"},
-    {id:102,author:demoUser,content:"Mình sẽ đăng lịch ôn tập môn Cấu trúc dữ liệu sau nhé.",createdAt:"Hôm qua"}
+    {id:101,groupId:1,author:{...demoUser,code:"SV000245",fullName:"Trần Gia Huy",displayName:"Trần Gia Huy"},content:"Chào mọi người, tuần này có buổi trao đổi về ASP.NET Core không?",createdAt:"Hôm nay",likeCount:4,commentCount:0,isLikedByCurrentUser:false,visibility:"Public"},
+    {id:102,groupId:1,author:demoUser,content:"Mình sẽ đăng lịch ôn tập môn Cấu trúc dữ liệu sau nhé.",createdAt:"Hôm qua",likeCount:2,commentCount:0,isLikedByCurrentUser:false,visibility:"Public"}
   ]
 };
 let userSearchGeneration=0;
@@ -169,6 +169,7 @@ function responseItems(response){
 function normalizePost(post){
   if(!post||post.id==null)throw new Error("Backend trả về bài viết thiếu id.");
   const visibility=post.visibility||post.scope||"Public";
+  if(String(visibility).toLowerCase()==="anonymous"&&post.author!=null)throw new Error("Backend không được trả thông tin tác giả của bài viết ẩn danh.");
   const media=Array.isArray(post.media)?post.media:[];
   const isOwnedByCurrentUser=typeof post.isOwnedByCurrentUser==="boolean"
     ?post.isOwnedByCurrentUser
@@ -302,18 +303,22 @@ $("#logoutBtn").addEventListener("click",()=>{
   if(state.messageAttachment)revokePreview(state.messageAttachment.previewUrl);
   state.pendingPostImages.forEach(item=>revokePreview(item.previewUrl));
   if(state.pendingPostVideo)revokePreview(state.pendingPostVideo.previewUrl);
+  state.pendingGroupPostImages.forEach(item=>revokePreview(item.previewUrl));
+  if(state.pendingGroupPostVideo)revokePreview(state.pendingGroupPostVideo.previewUrl);
   state.pendingCommentImages.forEach(item=>revokePreview(item.previewUrl));
   if(state.pendingCommentVideo)revokePreview(state.pendingCommentVideo.previewUrl);
   state.posts.forEach(post=>(post.images||[]).forEach(image=>revokePreview(image.previewUrl)));
+  state.groupPosts.forEach(post=>[...(post.images||[]),...(post.videos||[])].forEach(media=>revokePreview(media.previewUrl)));
   Object.values(state.messagesByConversation).flat().forEach(message=>revokePreview(message.attachment?.previewUrl));
   if(state.user)revokePreview(state.user.avatarUrl);
-  state.pendingPostImages=[];state.pendingPostVideo=null;state.pendingCommentImages=[];state.pendingCommentVideo=null;state.commentAttachments={};state.commentsByPost={};state.posts=[];state.feedLoading=false;state.feedError="";state.conversations=[];state.messagesByConversation={};state.messageAttachment=null;state.messageDraft="";state.activeConversationId=null;state.user=null;state.page="feed";state.activeGroup=null;state.viewedProfile=null;state.profilePosts=null;state.profileConnections=null;state.profileError="";state.groups=[];state.groupPosts=[];state.groupError="";
+  state.pendingPostImages=[];state.pendingPostVideo=null;state.pendingGroupPostImages=[];state.pendingGroupPostVideo=null;state.pendingCommentImages=[];state.pendingCommentVideo=null;state.commentAttachments={};state.commentsByPost={};state.posts=[];state.feedLoading=false;state.feedError="";state.conversations=[];state.messagesByConversation={};state.messageAttachment=null;state.messageDraft="";state.activeConversationId=null;state.user=null;state.page="feed";state.activeGroup=null;state.viewedProfile=null;state.profilePosts=null;state.profileConnections=null;state.profileError="";state.groups=[];state.groupPosts=[];state.groupError="";
   $("#appView").classList.add("hidden");$("#loginView").classList.remove("hidden");
 });
 $("#mainNav").addEventListener("click",e=>{const btn=e.target.closest("[data-page]");if(btn)navigate(btn.dataset.page)});
 document.querySelectorAll(".topbar [data-page]").forEach(btn=>btn.addEventListener("click",()=>navigate(btn.dataset.page)));
 function navigate(page){
   if(page!=="messages"&&state.pollTimer){clearInterval(state.pollTimer);state.pollTimer=null}
+  resetPendingGroupPostMedia();
   state.page=page;
   if(page==="profile"){state.viewedProfile=null;state.profilePosts=null;state.profileConnections=null;state.profileError=""}
   if(page==="groups"){state.activeGroup=null;state.groupError=""}
@@ -330,6 +335,7 @@ function renderPage(){
   $("#pageContent").innerHTML=(pages[state.page]||renderFeed)();
   bindPageActions();
   if(state.page==="feed")renderPendingPostImages();
+  if(state.page==="groups"&&state.activeGroup)renderPendingGroupPostMedia();
 }
 function renderFeed(){
   const feedContent=state.feedLoading?'<div class="loading-state" aria-label="Đang tải bảng tin"></div>'
@@ -485,7 +491,18 @@ function renderGroupDetail(group){
  const composer=canAccessGroup(group)&&group.canPost?`<form id="groupPostForm" class="card group-post-form">
    <label for="groupPostContent">Chia sẻ với nhóm</label>
    <textarea id="groupPostContent" class="field" rows="3" maxlength="5000" placeholder="Viết nội dung bài đăng..."></textarea>
-   <button class="btn btn-primary" type="submit">Đăng bài trong nhóm</button>
+   <label class="comment-anonymous-option" for="groupPostAnonymous"><input id="groupPostAnonymous" type="checkbox"><span><strong>Đăng ẩn danh</strong><br>Tên và ảnh đại diện của bạn sẽ không hiển thị với thành viên khác.</span></label>
+   <div id="groupPostImagePreview" class="attachment-preview-grid"></div>
+   <div id="groupPostVideoPreview" class="attachment-preview-grid"></div>
+   <div class="composer-bottom">
+     <div class="composer-options">
+       <button class="btn btn-attach" id="chooseGroupPostImages" type="button">${icon("image")}<span>Thêm ảnh</span></button>
+       <input id="groupPostImageInput" class="sr-only" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple>
+       <button class="btn btn-attach" id="chooseGroupPostVideo" type="button">${icon("video")}<span>Thêm video</span></button>
+       <input id="groupPostVideoInput" class="sr-only" type="file" accept="video/mp4,video/webm,.mp4,.webm">
+     </div>
+     <button class="btn btn-primary" type="submit">Đăng bài trong nhóm</button>
+   </div>
  </form>`:"";
  const posts=state.groupsLoading?'<div class="loading-state"></div>'
    :state.groupPosts.length?state.groupPosts.map(renderGroupPost).join("")
@@ -511,7 +528,28 @@ function renderGroupCard(group){
  </article>`;
 }
 function renderGroupPost(post){
- return `<article class="card post"><div class="post-head">${avatar(post.author,true)}<div class="post-author"><strong>${escapeHtml(displayName(post.author))}</strong><small>${escapeHtml(post.createdAt||"")}</small></div></div><div class="post-body">${escapeHtml(post.content||"")}</div>${renderPostMedia(post)}</article>`;
+ const anonymous=post.scope==="anonymous";
+ const author=anonymous?"Người dùng ẩn danh":displayName(post.author);
+ return `<article class="card post" data-post-id="${escapeHtml(post.id)}" data-group-id="${escapeHtml(post.groupId)}">
+   <div class="post-head">${anonymous?'<div class="avatar small">?</div>':avatar(post.author,true)}<div class="post-author"><strong>${escapeHtml(author)}</strong><small>${escapeHtml(post.createdAt||"")} · ${anonymous?"Bài đăng ẩn danh":"Bài viết trong nhóm"}</small></div></div>
+   <div class="post-body">${escapeHtml(post.content||"")}</div>${renderPostMedia(post)}
+   <div class="post-actions">
+     <button class="like-btn ${post.likedByMe?"liked":""}" type="button" aria-pressed="${post.likedByMe?"true":"false"}">${icon("heart")}<span>${post.likedByMe?"Đã thích":"Thích"} · ${escapeHtml(post.likes)}</span></button>
+     <button class="comment-btn" type="button">${icon("messageCircle")}<span>Bình luận · ${escapeHtml(post.comments)}</span></button>
+   </div>
+ </article>`;
+}
+function postApiPath(post,suffix=""){
+ const postId=encodeURIComponent(post.id);
+ return post.groupId!=null
+   ?`/groups/${encodeURIComponent(post.groupId)}/posts/${postId}${suffix}`
+   :`/posts/${postId}${suffix}`;
+}
+function commentApiPath(post,commentId){
+ const id=encodeURIComponent(commentId);
+ return post.groupId!=null
+   ?postApiPath(post,`/comments/${id}`)
+   :`/comments/${id}`;
 }
 async function startConversation(){
  const target=state.viewedProfile;
@@ -545,6 +583,7 @@ async function loadGroups(){
 async function openGroup(groupId){
  const group=state.groups.find(item=>String(item.id)===String(groupId));
  if(!group||!canAccessGroup(group)){toast("Bạn không thuộc đơn vị trực thuộc này");return}
+ if(String(state.activeGroup)!==String(group.id))resetPendingGroupPostMedia();
  state.activeGroup=group.id;state.groupError="";
  if(!state.demo){
   state.groupsLoading=true;state.groupPosts=[];renderPage();
@@ -554,24 +593,46 @@ async function openGroup(groupId){
    if(!canAccessGroup(detail))throw new Error("Bạn không thuộc đơn vị trực thuộc này");
    const posts=await Api.get(`/groups/${encodeURIComponent(group.id)}/posts?page=1&pageSize=20`);
    Object.assign(group,detail);
-   state.groupPosts=responseItems(posts).map(normalizePost);state.groupsLoading=false;
+   state.groupPosts=responseItems(posts).map(item=>{
+    const post=normalizePost(item);
+    if(String(post.groupId)!==String(group.id))throw new Error("Backend trả về bài viết thuộc nhóm khác.");
+    return post;
+   });state.groupsLoading=false;
   }catch(error){state.groupsLoading=false;state.groupError=error.message}
- }else state.groupPosts=createDemoGroupPosts(group.id,state.user);
+ }else state.groupPosts=createDemoGroupPosts(group.id,state.user).map(normalizePost);
  renderPage();
 }
 async function submitGroupPost(event){
  event.preventDefault();
  const content=$("#groupPostContent").value.trim();
- if(!content){toast("Hãy nhập nội dung bài đăng.");return}
+ if(!content&&!state.pendingGroupPostImages.length&&!state.pendingGroupPostVideo){toast("Nhập nội dung hoặc chọn ảnh/video.");return}
+ const visibility=$("#groupPostAnonymous").checked?"Anonymous":"Public";
  const submit=$("#groupPostForm").querySelector('[type="submit"]');
- submit.disabled=true;submit.textContent="Đang đăng...";
+ submit.disabled=true;submit.textContent=state.pendingGroupPostImages.length||state.pendingGroupPostVideo?"Đang tải media...":"Đang đăng...";
  const group=state.groups.find(item=>String(item.id)===String(state.activeGroup));
  if(!group||!canAccessGroup(group)||!group.canPost){submit.disabled=false;submit.textContent="Đăng bài trong nhóm";toast("Bạn không có quyền đăng bài trong nhóm này.");return}
  try{
-  const post=state.demo?{id:Date.now(),author:state.user,content,createdAt:"Vừa xong"}:normalizePost(await Api.post(`/groups/${encodeURIComponent(group.id)}/posts`,{content}));
-  if(!post||post.id===undefined||post.author?.code!==state.user.code)throw new Error("Backend không trả về bài viết nhóm hợp lệ.");
-  state.groupPosts.unshift(post);renderPage();toast("Đã đăng bài trong nhóm.");
- }catch(error){toast(error.message)}
+  let created;
+  if(state.demo){
+   created={id:Date.now(),groupId:group.id,author:visibility==="Anonymous"?null:state.user,isOwnedByCurrentUser:true,content,visibility,createdAt:"Vừa xong",images:state.pendingGroupPostImages.map(item=>({url:item.previewUrl,previewUrl:item.previewUrl,fileName:item.file.name,contentType:item.contentType,sizeBytes:item.file.size})),videos:state.pendingGroupPostVideo?[{url:state.pendingGroupPostVideo.previewUrl,previewUrl:state.pendingGroupPostVideo.previewUrl,fileName:state.pendingGroupPostVideo.file.name,contentType:state.pendingGroupPostVideo.contentType,sizeBytes:state.pendingGroupPostVideo.file.size}]:[]};
+  }else if(state.pendingGroupPostImages.length||state.pendingGroupPostVideo){
+   const form=new FormData();
+   form.append("content",content);
+   form.append("visibility",visibility);
+   state.pendingGroupPostImages.forEach(item=>form.append("images",item.file,item.file.name));
+   if(state.pendingGroupPostVideo)form.append("videos",state.pendingGroupPostVideo.file,state.pendingGroupPostVideo.file.name);
+   created=await Api.postForm(`/groups/${encodeURIComponent(group.id)}/posts`,form);
+  }else created=await Api.post(`/groups/${encodeURIComponent(group.id)}/posts`,{content,visibility});
+  const post=normalizePost(created);
+  if(!post||post.id===undefined||String(post.groupId)!==String(group.id)||post.scope!==(visibility==="Anonymous"?"anonymous":"public"))throw new Error("Backend trả về nhóm hoặc trạng thái ẩn danh của bài viết không hợp lệ.");
+  if(visibility==="Anonymous"){
+   if(post.author!==null||post.isOwnedByCurrentUser!==true)throw new Error("Backend không bảo vệ danh tính bài đăng ẩn danh.");
+  }else if(post.author?.code!==state.user.code)throw new Error("Backend không trả về đúng tác giả bài viết nhóm.");
+  if(post.images.length!==state.pendingGroupPostImages.length||post.videos.length!==(state.pendingGroupPostVideo?1:0))throw new Error("Backend không trả về đủ ảnh hoặc video của bài viết nhóm.");
+  state.groupPosts.unshift(post);
+  resetPendingGroupPostMedia(!state.demo);
+  renderPage();toast("Đã đăng bài trong nhóm.");
+ }catch(error){submit.disabled=false;submit.textContent="Đăng bài trong nhóm";toast(error.message)}
 }
 function renderFeature(title,desc,iconName,actionLabel){return `<div class="card"><div class="tile-icon">${icon(iconName)}</div><h3 class="section-title">${escapeHtml(title)}</h3><p class="muted">${escapeHtml(desc)}</p><button class="btn btn-secondary" type="button" disabled title="Chức năng chưa được triển khai">${escapeHtml(actionLabel)} · Chưa khả dụng</button><p class="muted small-text" style="margin-top:16px">Khu vực này hiện chỉ có giao diện minh họa; chưa đọc hoặc lưu dữ liệu Backend.</p></div><div class="section-title" style="margin-top:22px">Bài đăng mới nhất</div><div class="empty"><strong>Chưa có nội dung</strong>Các bài đăng phù hợp sẽ hiển thị tại đây.</div>`}
 function formatTime(value){
@@ -691,8 +752,28 @@ function bindPageActions(){
    state.pendingPostVideo=null;renderPendingPostVideo();
  }));
  document.querySelectorAll(".group-open").forEach(button=>button.addEventListener("click",()=>openGroup(button.dataset.groupId)));
- $("#backToGroups")?.addEventListener("click",()=>{state.activeGroup=null;state.groupError="";renderPage()});
+ $("#backToGroups")?.addEventListener("click",()=>{resetPendingGroupPostMedia();state.activeGroup=null;state.groupError="";renderPage()});
  $("#groupPostForm")?.addEventListener("submit",submitGroupPost);
+ $("#chooseGroupPostImages")?.addEventListener("click",()=>$("#groupPostImageInput").click());
+ $("#groupPostImageInput")?.addEventListener("change",event=>{
+   for(const file of Array.from(event.target.files||[])){
+    const error=validateMediaFile(file,"image");
+    if(error){toast(error);continue}
+    if(state.pendingGroupPostImages.length>=5){toast("Mỗi bài viết có thể đính kèm tối đa 5 ảnh.");break}
+    state.pendingGroupPostImages.push({file,previewUrl:URL.createObjectURL(file),contentType:mediaContentType(file)});
+   }
+   event.target.value="";renderPendingGroupPostImages();
+ });
+ $("#chooseGroupPostVideo")?.addEventListener("click",()=>$("#groupPostVideoInput").click());
+ $("#groupPostVideoInput")?.addEventListener("change",event=>{
+   const file=event.target.files?.[0];event.target.value="";
+   if(!file)return;
+   const error=validateMediaFile(file,"video");
+   if(error){toast(error);return}
+   if(state.pendingGroupPostVideo)revokePreview(state.pendingGroupPostVideo.previewUrl);
+   state.pendingGroupPostVideo={file,previewUrl:URL.createObjectURL(file),contentType:mediaContentType(file)};
+   renderPendingGroupPostVideo();
+ });
  $("#editProfile")?.addEventListener("click",openProfileModal);
  $("#toggleFollow")?.addEventListener("click",toggleFollow);
  $("#startConversation")?.addEventListener("click",startConversation);
@@ -715,8 +796,24 @@ function bindPageActions(){
  if(state.page==="messages")bindChatActions();
 }
 function postForButton(button){
- const id=button.closest("[data-post-id]")?.dataset.postId;
+ const card=button.closest("[data-post-id]");
+ const id=card?.dataset.postId;
+ if(card?.dataset.groupId!=null)return state.groupPosts.find(post=>String(post.id)===String(id)&&String(post.groupId)===String(card.dataset.groupId));
  return [...state.posts,...(state.profilePosts||[])].find(post=>String(post.id)===String(id));
+}
+function refreshPostInteractions(post){
+ document.querySelectorAll(".post[data-post-id]").forEach(card=>{
+  if(String(card.dataset.postId)!==String(post.id))return;
+  if((post.groupId!=null&&String(card.dataset.groupId)!==String(post.groupId))||(post.groupId==null&&card.dataset.groupId!=null))return;
+  const likeButton=card.querySelector(".like-btn");
+  if(likeButton){
+   likeButton.classList.toggle("liked",post.likedByMe);
+   likeButton.setAttribute("aria-pressed",String(post.likedByMe));
+   likeButton.querySelector("span").textContent=`${post.likedByMe?"Đã thích":"Thích"} · ${post.likes}`;
+  }
+  const commentLabel=card.querySelector(".comment-btn span");
+  if(commentLabel)commentLabel.textContent=`Bình luận · ${post.comments}`;
+ });
 }
 function renderPendingPostImages(){
  const box=$("#postImagePreview");
@@ -736,6 +833,37 @@ function renderPendingPostVideo(){
  box.querySelector(".remove-post-video")?.addEventListener("click",()=>{
   if(state.pendingPostVideo)revokePreview(state.pendingPostVideo.previewUrl);
   state.pendingPostVideo=null;renderPendingPostVideo();
+ });
+}
+function resetPendingGroupPostMedia(revokePreviews=true){
+ if(revokePreviews){
+  state.pendingGroupPostImages.forEach(item=>revokePreview(item.previewUrl));
+  if(state.pendingGroupPostVideo)revokePreview(state.pendingGroupPostVideo.previewUrl);
+ }
+ state.pendingGroupPostImages=[];state.pendingGroupPostVideo=null;
+}
+function renderPendingGroupPostMedia(){
+ renderPendingGroupPostImages();
+ renderPendingGroupPostVideo();
+}
+function renderPendingGroupPostImages(){
+ const box=$("#groupPostImagePreview");
+ if(!box)return;
+ box.innerHTML=state.pendingGroupPostImages.map((item,index)=>`<div class="attachment-preview"><img src="${escapeHtml(item.previewUrl)}" alt="${escapeHtml(item.file.name)}"><span>${escapeHtml(item.file.name)} · ${formatFileSize(item.file.size)}</span><button class="remove-group-post-image icon-btn" type="button" data-index="${index}" aria-label="Bỏ ảnh">${icon("close")}</button></div>`).join("");
+ box.querySelectorAll(".remove-group-post-image").forEach(button=>button.addEventListener("click",()=>{
+  const removed=state.pendingGroupPostImages.splice(Number(button.dataset.index),1)[0];
+  if(removed)revokePreview(removed.previewUrl);
+  renderPendingGroupPostImages();
+ }));
+}
+function renderPendingGroupPostVideo(){
+ const box=$("#groupPostVideoPreview");
+ if(!box)return;
+ const item=state.pendingGroupPostVideo;
+ box.innerHTML=item?`<div class="attachment-preview video-preview"><video controls playsinline preload="metadata" aria-label="Xem trước video ${escapeHtml(item.file.name)}"><source src="${escapeHtml(item.previewUrl)}" type="${escapeHtml(item.contentType||mediaContentType(item.file))}">Trình duyệt không hỗ trợ phát video.</video><span>${escapeHtml(item.file.name)} · ${formatFileSize(item.file.size)}</span><button class="remove-group-post-video icon-btn" type="button" aria-label="Bỏ video">${icon("close")}</button></div>`:"";
+ box.querySelector(".remove-group-post-video")?.addEventListener("click",()=>{
+  if(state.pendingGroupPostVideo)revokePreview(state.pendingGroupPostVideo.previewUrl);
+  state.pendingGroupPostVideo=null;renderPendingGroupPostVideo();
  });
 }
 async function publishPost(){
@@ -798,13 +926,13 @@ async function toggleLike(button){
  const willLike=!post.likedByMe;
  try{
    let result=null;
-   if(!state.demo)result=willLike?await Api.request(`/posts/${post.id}/likes`,{method:"POST"}):await Api.delete(`/posts/${post.id}/likes`);
+   if(!state.demo)result=willLike?await Api.request(postApiPath(post,"/likes"),{method:"POST"}):await Api.delete(postApiPath(post,"/likes"));
    if(!state.demo&&willLike&&(!result||typeof result.likeCount!=="number"||result.isLikedByCurrentUser!==true))throw new Error("Backend trả về trạng thái thích không đúng định dạng.");
    post.likedByMe=willLike;
    if(result&&typeof result.likeCount==="number")post.likes=result.likeCount;
    else if(state.demo||result===null)post.likes=Math.max(0,post.likes+(willLike?1:-1));
    else throw new Error("Backend không trả về số lượt thích.");
-   renderPage();
+   refreshPostInteractions(post);
  }catch(err){toast(err.message)}
 }
 function openImageViewer(url){
@@ -828,10 +956,11 @@ function commentTree(comments,parentId=null,depth=0){
 }
 function renderCommentsModal(post,error=""){
  const comments=state.commentsByPost[post.id]||[];
- const anonymousDisabled=!state.demo&&!state.anonymousCommentsEnabled;
- const anonymousNote=anonymousDisabled
-  ?"Chỉ dùng được sau khi Backend hỗ trợ isAnonymous."
-  :"Tên và ảnh đại diện không hiển thị với người khác; Backend vẫn xác thực tài khoản của bạn.";
+ const groupPost=post.groupId!=null;
+ const anonymousDisabled=groupPost||(!state.demo&&!state.anonymousCommentsEnabled);
+ const anonymousNote=groupPost
+  ?"Bình luận ẩn danh chưa hỗ trợ trong nhóm."
+  :anonymousDisabled?"Chỉ dùng được sau khi Backend hỗ trợ isAnonymous.":"Tên và ảnh đại diện không hiển thị với người khác; Backend vẫn xác thực tài khoản của bạn.";
  $("#modalRoot").innerHTML=`<div class="modal-backdrop"><section class="modal comments-modal" role="dialog" aria-modal="true" aria-labelledby="commentsTitle"><div class="modal-head"><div><div class="eyebrow">THẢO LUẬN</div><h3 id="commentsTitle">Bình luận · ${post.comments}</h3></div><button class="modal-close icon-btn" type="button" aria-label="Đóng">${icon("close")}</button></div>${error?`<div class="error-state comments-error">${escapeHtml(error)}</div>`:`<div class="comments-list">${comments.length?commentTree(comments):emptyState("Chưa có bình luận","Hãy bắt đầu cuộc trò chuyện.")}</div>`}<form id="commentsForm" class="comment-form"><input id="replyToComment" type="hidden" value=""><div id="replyContext" class="reply-context hidden"><span></span><button id="cancelReply" class="icon-btn" type="button" aria-label="Hủy trả lời">${icon("close")}</button></div><label class="sr-only" for="newCommentContent">Viết bình luận</label><textarea id="newCommentContent" class="field" rows="2" placeholder="Viết bình luận hoặc đính kèm ảnh/video..." ></textarea><label class="comment-anonymous-option${anonymousDisabled?" is-disabled":""}" for="anonymousComment"><input id="anonymousComment" type="checkbox" ${anonymousDisabled?"disabled":""}><span><strong>Bình luận ẩn danh</strong><br>${anonymousNote}</span></label><div id="commentAttachmentPreview" class="attachment-preview-grid"></div><div class="comment-form-actions"><div class="comment-attachment-tools"><button id="chooseCommentImages" class="btn btn-attach" type="button">${icon("image")}<span>Ảnh</span></button><input id="commentImageInput" class="sr-only" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple><button id="chooseCommentVideo" class="btn btn-attach" type="button">${icon("video")}<span>Video</span></button><input id="commentVideoInput" class="sr-only" type="file" accept="video/mp4,video/webm,.mp4,.webm"></div><button class="btn btn-primary" type="submit">Gửi</button></div></form></section></div>`;
  document.querySelectorAll(".modal-close").forEach(button=>button.addEventListener("click",closeCommentsModal));
  $("#commentsForm").addEventListener("submit",event=>submitComment(event,post));
@@ -892,7 +1021,7 @@ function openEditComment(post,commentId){
    let updated;
    if(state.demo)updated={...comment,content};
    else{
-    const response=await Api.put(`/comments/${encodeURIComponent(comment.id)}`,{content});
+    const response=await Api.put(commentApiPath(post,comment.id),{content});
     if(!response||String(response.id)!==String(comment.id)||typeof response.content!=="string")throw new Error("Backend trả về bình luận đã sửa không đúng định dạng.");
     if(comment.isAnonymous===true&&(response.isAnonymous!==true||(response.author!==undefined&&response.author!==null)))throw new Error("Backend trả về thông tin không hợp lệ cho bình luận ẩn danh.");
     updated=normalizeComment({...comment,...response});
@@ -943,9 +1072,9 @@ async function openComments(post){
  try{
    if(state.demo)state.commentsByPost[post.id]=state.commentsByPost[post.id]||[];
    else{
-    const result=await Api.get(`/posts/${encodeURIComponent(post.id)}/comments?page=1&pageSize=50`);
+    const result=await Api.get(postApiPath(post,"/comments?page=1&pageSize=50"));
     state.commentsByPost[post.id]=responseItems(result).map(normalizeComment);
-    if(Number.isFinite(result?.total))post.comments=result.total;
+    if(Number.isFinite(result?.total)){post.comments=result.total;refreshPostInteractions(post)}
    }
    if(state.demo)post.comments=state.commentsByPost[post.id].length;
    renderCommentsModal(post);
@@ -956,7 +1085,7 @@ async function submitComment(event,post){
  const content=$("#newCommentContent").value.trim();
  if(!content&&!state.pendingCommentImages.length&&!state.pendingCommentVideo)return toast("Nhập bình luận hoặc đính kèm ảnh/video.");
  const parentValue=$("#replyToComment").value;
- const isAnonymous=$("#anonymousComment").checked;
+ const isAnonymous=$("#anonymousComment")?.checked===true;
  if(isAnonymous&&!state.demo&&!state.anonymousCommentsEnabled)return toast("Bình luận ẩn danh chưa được Backend hỗ trợ.");
  const submit=$("#commentsForm").querySelector('[type="submit"]');
  submit.disabled=true;submit.textContent=state.pendingCommentImages.length||state.pendingCommentVideo?"Đang tải media...":"Đang gửi...";
@@ -970,17 +1099,18 @@ async function submitComment(event,post){
     if(isAnonymous)form.append("isAnonymous","true");
     state.pendingCommentImages.forEach(item=>form.append("images",item.file,item.file.name));
     if(state.pendingCommentVideo)form.append("videos",state.pendingCommentVideo.file,state.pendingCommentVideo.file.name);
-    comment=normalizeComment(await Api.postForm(`/posts/${encodeURIComponent(post.id)}/comments`,form));
+    comment=normalizeComment(await Api.postForm(postApiPath(post,"/comments"),form));
    }else{
     const request={content,parentCommentId:parentValue||null};
     if(isAnonymous)request.isAnonymous=true;
-    comment=normalizeComment(await Api.post(`/posts/${encodeURIComponent(post.id)}/comments`,request));
+    comment=normalizeComment(await Api.post(postApiPath(post,"/comments"),request));
    }
    if(!comment||comment.id===undefined)throw new Error("Backend không trả về bình luận vừa tạo.");
    state.commentsByPost[post.id].push(comment);
    post.comments++;
    if(!state.demo){state.pendingCommentImages.forEach(item=>revokePreview(item.previewUrl));if(state.pendingCommentVideo)revokePreview(state.pendingCommentVideo.previewUrl)}
    state.pendingCommentImages=[];state.pendingCommentVideo=null;
+   refreshPostInteractions(post);
    renderCommentsModal(post);
  }catch(err){submit.disabled=false;submit.textContent="Gửi";toast(err.message)}
 }
@@ -989,12 +1119,13 @@ async function deleteComment(post,commentId){
  const comment=comments.find(item=>String(item.id)===String(commentId));
  if(!comment||!await confirmDialog("Xóa bình luận?","Bình luận và các câu trả lời bên dưới sẽ bị xóa. Bạn có chắc chắn muốn tiếp tục?"))return;
  try{
-   if(!state.demo)await Api.delete(`/comments/${comment.id}`);
+   if(!state.demo)await Api.delete(commentApiPath(post,comment.id));
    const removedIds=new Set([String(comment.id)]);
    let found=true;
    while(found){found=false;comments.forEach(item=>{if(removedIds.has(String(item.parentCommentId))&&!removedIds.has(String(item.id))){removedIds.add(String(item.id));found=true}})}
    state.commentsByPost[post.id]=comments.filter(item=>!removedIds.has(String(item.id)));
    post.comments=Math.max(0,post.comments-removedIds.size);
+   refreshPostInteractions(post);
    renderCommentsModal(post);
  }catch(err){toast(err.message)}
 }

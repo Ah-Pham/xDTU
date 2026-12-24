@@ -119,6 +119,10 @@
   padding: 16px;
 }
 
+.group-post-form .attachment-preview-grid {
+  margin-left: 0;
+}
+
 .group-post-form label {
   font-weight: 700;
 }

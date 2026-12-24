@@ -63,7 +63,7 @@ Contract và dữ liệu demo hiện dùng `code` để định danh user. Các 
 | `GET /conversations?page=1&pageSize=50`, `POST /conversations`, `DELETE /conversations/{conversationId}`, `GET/POST /conversations/{conversationId}/messages` | Tạo hội thoại JSON `{ "code": "..." }`; xóa hội thoại khỏi danh sách của user đang đăng nhập; gửi tin nhắn JSON hoặc multipart `content` + `file` | Đọc ID hội thoại/tin nhắn, `otherUser.code`, `sender.code`, `content`, `createdAt`, `attachment`; DELETE trả `204`. |
 | `GET /conversations/{conversationId}/messages/after?afterMessageId={messageId}` | Polling 5 giây khi tab chat hiển thị; dùng `0` nếu chưa có tin | Đọc danh sách tin mới có `id`; ID tin nhắn không phải mã user. |
 | `GET /messages/{messageId}/attachment` | GET binary, gửi JWT | Đọc response Blob và `Content-Disposition` để tải file. |
-| `GET /groups?page=1&pageSize=50`, `GET /groups/{groupId}`, `GET/POST /groups/{groupId}/posts` | Query phân trang; tạo bài JSON `{ "content": "..." }` | Đọc ID nhóm/bài viết, `schoolName`, `memberCount`, `canPost`, `author.code`. |
+| `GET /groups?page=1&pageSize=50`, `GET /groups/{groupId}`, `GET/POST /groups/{groupId}/posts`, `POST/DELETE /groups/{groupId}/posts/{postId}/likes`, `GET/POST /groups/{groupId}/posts/{postId}/comments`, `PUT/DELETE /groups/{groupId}/posts/{postId}/comments/{commentId}` | Bài nhóm JSON hoặc multipart; like không body; comment JSON hoặc multipart | Đọc `visibility`, author (ẩn danh thì `null`), media, like/comment counts và trạng thái `isLikedByCurrentUser`. |
 | `GET /users/{code}`, `GET /users/{code}/posts`, `PUT /users/me/avatar` | Mã user trong URL; avatar multipart trường `avatar` | Đọc hồ sơ, trạng thái `isFollowing`, `avatarUrl` và danh sách bài viết của user. |
 | `POST/DELETE /users/{code}/follow` | Mã user trong URL; không có body | POST theo dõi; DELETE bỏ theo dõi. Frontend chỉ cần status thành công (`201`/`200` và `204` tương ứng). |
 | `GET /users/{code}/followers`, `GET /users/{code}/following` | Mã user trong URL và query `page`/`pageSize` | Đọc danh sách phân trang; mỗi user phải có `code`. |
@@ -530,17 +530,28 @@ Trả thông tin chi tiết nhóm theo cùng cấu trúc một phần tử GET `
 
 ### GET `/groups/{groupId}/posts?page=1&pageSize=20`
 
-Lấy bài viết trong nhóm hiện tại. Response phân trang, mỗi bài dùng `id` riêng và có thêm `groupId`, `author.code`, `content`, `createdAt`:
+Lấy bài viết trong nhóm hiện tại. Response phân trang, mỗi bài dùng `id` riêng và có thêm `groupId`, `visibility`, `author`, `content`, `createdAt`, `likeCount`, `commentCount`, `isLikedByCurrentUser`, `isOwnedByCurrentUser`:
 
 ```json
 {
   "items": [
     {
       "id": 3101,
-      "groupId": 12,
+      "groupId": 1,
       "content": "Nội dung bài đăng trong nhóm",
+      "visibility": "Public",
       "author": { "code": "SV000245", "displayName": "Trần Gia Huy", "avatarUrl": null },
-      "createdAt": "2026-11-23T15:30:00Z"
+      "createdAt": "2026-11-23T15:30:00Z",
+      "likeCount": 4,
+      "commentCount": 2,
+      "isLikedByCurrentUser": false,
+      "isOwnedByCurrentUser": false,
+      "images": [
+        { "url": "https://example.test/media/group-image.jpg", "fileName": "group-image.jpg", "contentType": "image/jpeg", "sizeBytes": 204800 }
+      ],
+      "videos": [
+        { "url": "https://example.test/media/group-video.mp4", "fileName": "group-video.mp4", "contentType": "video/mp4", "sizeBytes": 1048576 }
+      ]
     }
   ],
   "page": 1,
@@ -552,22 +563,42 @@ Lấy bài viết trong nhóm hiện tại. Response phân trang, mỗi bài dù
 ### POST `/groups/{groupId}/posts`
 
 ```json
-{ "content": "Nội dung bài viết trong nhóm" }
+{ "content": "Nội dung bài viết trong nhóm", "visibility": "Public" }
 ```
 
-Frontend hiện đăng bài nhóm dạng văn bản bằng JSON. Response `201` trả bài vừa tạo theo cấu trúc ví dụ ở GET nhóm. Frontend chỉ hiển thị và đăng bài nhóm; chưa bật tải ảnh nhóm. Gửi sai nội dung trả `400`; chưa đăng nhập trả `401`; không có quyền trả `403`; nhóm không tồn tại trả `404`.
+`visibility` nhận `Public` hoặc `Anonymous`. Khi chọn ẩn danh, Backend phải trả `author: null` và không để lộ mã, tên, avatar hoặc thông tin nhận dạng khác; `isOwnedByCurrentUser` vẫn cho biết bài của tài khoản hiện tại. Frontend hiển thị nhãn “Người dùng ẩn danh”.
+
+Khi chỉ đăng văn bản, Frontend gửi JSON như trên. Khi có ảnh hoặc video, Frontend gửi `multipart/form-data` gồm `content`, `visibility`, trường `images` lặp lại tối đa 5 ảnh và tối đa một trường `videos`. Nội dung có thể rỗng nếu có media. Chỉ hỗ trợ ảnh JPEG/PNG/WebP/GIF tối đa 8 MiB mỗi ảnh và video MP4/WebM tối đa 50 MiB.
+
+Response `201` trả bài vừa tạo theo cấu trúc GET bài viết nhóm, gồm `id`, `groupId`, `visibility`, `isOwnedByCurrentUser`, `likeCount`, `commentCount`, `isLikedByCurrentUser`, `content`, `createdAt` và `images`/`videos` (hoặc `media`) với URL truy cập cùng `fileName`/`contentType`. Bài ẩn danh phải trả `author: null`. Gửi nội dung rỗng không kèm media hoặc dữ liệu sai trả `400`; tệp quá lớn `413`; loại tệp không hỗ trợ `415`; chưa đăng nhập `401`; không có quyền `403`; nhóm không tồn tại `404`.
+
+### POST `/groups/{groupId}/posts/{postId}/likes`
+### DELETE `/groups/{groupId}/posts/{postId}/likes`
+
+Like/bỏ like bài trong nhóm; không có request body. `POST` trả `200`/`201` với `{ "isLikedByCurrentUser": true, "likeCount": 5 }`. `DELETE` trả `200` với `{ "isLikedByCurrentUser": false, "likeCount": 4 }` hoặc `204`. Backend không tạo like trùng khi nhận request lặp.
+
+### GET `/groups/{groupId}/posts/{postId}/comments?page=1&pageSize=50`
+### POST `/groups/{groupId}/posts/{postId}/comments`
+
+GET trả phân trang theo cấu trúc comment tại mục 7. POST nhận JSON `{ "content": "...", "parentCommentId": null }`; khi đính kèm ảnh/video, nhận multipart `content`, `parentCommentId`, tối đa 5 trường `images` và một trường `videos` theo cùng giới hạn dung lượng ở trên. Comment trong nhóm hiện không hỗ trợ ẩn danh. Response `201` trả comment vừa tạo; comment count được cập nhật theo dữ liệu mới.
+
+### PUT `/groups/{groupId}/posts/{postId}/comments/{commentId}`
+### DELETE `/groups/{groupId}/posts/{postId}/comments/{commentId}`
+
+Sửa/xóa comment theo contract mục 7, nhưng luôn nằm trong ngữ cảnh group/post để Backend xác minh quyền trên đúng nhóm. PUT nhận `{ "content": "..." }`; DELETE trả `204`.
 
 ### PUT `/groups/{groupId}/posts/{postId}`
 ### DELETE `/groups/{groupId}/posts/{postId}`
 
 **Quy tắc phân quyền bắt buộc:**
-- Với mọi request đọc chi tiết/bài viết hoặc đăng, sửa, xóa bài trong nhóm, Backend lấy `schoolId` từ tài khoản đã xác thực và so sánh với `group.id`.
+- Với mọi request đọc chi tiết/bài viết, like, comment hoặc đăng, sửa, xóa bài trong nhóm, Backend lấy `schoolId` từ tài khoản đã xác thực và so sánh với `group.id`.
 - Nếu hai ID không trùng, trả `403` với message chính xác: `Bạn không thuộc đơn vị trực thuộc này`.
 - Không nhận `schoolId` người dùng gửi lên làm căn cứ phân quyền.
 - Bài group không xuất hiện trong bảng tin public và không xuất hiện ở group khác.
+- Bài ẩn danh trong nhóm không được trả `author` hoặc thông tin nhận dạng; response dùng `author: null`, `visibility: "Anonymous"` và `isOwnedByCurrentUser` boolean.
 - Trong trang cá nhân có thể hiển thị bài group mà người xem có quyền xem; nếu không có quyền thì không làm lộ nội dung.
 - Frontend chỉ hiển thị nút đăng bài khi `schoolId` của tài khoản khớp `group.id` và API trả `canPost: true`; Backend vẫn phải xác minh quyền khi nhận request.
-- Không có API tham gia/rời nhóm. Lỗi đọc/đăng bài cần dùng các status `401`, `403`, `404` hoặc `400` theo mục 4.4 và trả JSON lỗi thống nhất.
+- Không có API tham gia/rời nhóm. Lỗi đọc/đăng bài, like và comment cần dùng các status `401`, `403`, `404` hoặc `400` theo mục 4.4 và trả JSON lỗi thống nhất.
 
 ## 9. Chợ xDTU – Pass đồ và mua bán
 
@@ -968,6 +999,8 @@ Thứ tự middleware cần phù hợp với cấu hình ứng dụng. Khi deplo
 - [ ] Người khác đơn vị nhận 403 và đúng thông báo.
 - [ ] Group không bị trộn với feed public.
 - [ ] Đơn vị cùng `schoolId` xem/đăng được trong nhóm; đơn vị khác bị từ chối, không có luồng tham gia/rời nhóm.
+- [ ] Đăng bài nhóm văn bản/ảnh/video; kiểm tra preview, bỏ tệp, giới hạn 5 ảnh (8 MiB mỗi ảnh) và 1 video (50 MiB).
+- [ ] Đăng bài nhóm ẩn danh không lộ tác giả; like/unlike và xem, thêm, trả lời, sửa, xóa bình luận nhóm.
 - [ ] Tin đã bán không thể mua tiếp.
 - [ ] Chỉ chủ bài có thể chấp nhận yêu cầu ghép đôi.
 - [ ] Chỉ thành viên hội thoại đọc được tin nhắn.
@@ -1013,7 +1046,7 @@ xDTU-Frontend/
 | Bảng tin/bài viết | Demo và call-site API cho tạo text/ảnh/video, preview/xóa media, xem ảnh lớn, HTML5 video, sửa/xóa bài của mình, like/unlike, công khai/ẩn danh. |
 | Bình luận | Demo và call-site API cho danh sách, trả lời lồng nhau, tạo/xóa comment, đính kèm ảnh/video và gửi yêu cầu bình luận ẩn danh; API và hỗ trợ `isAnonymous` chưa được Backend xác minh. |
 | Chat cá nhân | Demo và call-site API cho danh sách/tìm/xóa hội thoại riêng theo user, lịch sử, gửi text/ảnh/video/tài liệu, polling, preview, tải Blob có JWT. Không có thao tác xóa, thu hồi hoặc chỉnh sửa tin nhắn. |
-| Nhóm | Demo và call-site API cho danh sách, chi tiết, tham gia, đọc/đăng bài văn bản trong nhóm. |
+| Nhóm | Demo và call-site API cho danh sách/chi tiết, đọc bài, tạo bài text/ảnh/video công khai hoặc ẩn danh, like/unlike, bình luận/trả lời/sửa/xóa. Không có luồng tham gia/rời nhóm. |
 | Hồ sơ/tìm kiếm | Demo và call-site API cho xem hồ sơ theo `code`, danh sách bài, sửa thông tin, đổi avatar và tìm kiếm user. |
 | Chợ, ghép đôi, tìm bạn, thông báo | Hiện là giao diện/placeholder; chưa có luồng dữ liệu hoàn chỉnh trong Frontend. |
 
@@ -1038,7 +1071,7 @@ Các đối tượng user trong Frontend và contract dùng `code` làm khóa đ
 
 ## 21. Hoàn thiện media và biểu tượng
 
-- Bài viết hỗ trợ văn bản, tối đa 5 ảnh JPEG/PNG/WebP/GIF (8 MiB mỗi ảnh) và tối đa 1 video MP4/WebM (50 MiB). Composer cho xem trước và bỏ từng tệp; khi upload có trạng thái đang tải. Video hiển thị bằng `<video controls playsinline preload="metadata">`, không autoplay.
+- Bài viết public và bài viết nhóm hỗ trợ văn bản, tối đa 5 ảnh JPEG/PNG/WebP/GIF (8 MiB mỗi ảnh) và tối đa 1 video MP4/WebM (50 MiB). Composer cho xem trước và bỏ từng tệp; khi upload có trạng thái đang tải. Video hiển thị bằng `<video controls playsinline preload="metadata">`, không autoplay.
 - Bình luận/trả lời giữ nguyên luồng hiện tại, bổ sung multipart ảnh/video theo giới hạn bài viết và lựa chọn ẩn danh. Chế độ ẩn danh gửi `isAnonymous: true`; GET/POST phải trả cờ này, ẩn `author` và trả `isOwnedByCurrentUser` để hỗ trợ nút xóa. Backend phải kiểm tra quyền từ JWT/dữ liệu sở hữu và triển khai đúng contract trước khi bật dùng thật. Tệp được hiển thị trong comment sau khi tạo; chỉ chủ comment thấy nút xóa.
 - Chat một tệp mỗi tin nhắn: ảnh và tài liệu tối đa 10 MiB; video MP4/WebM tối đa 50 MiB. Gửi upload bằng `FormData`, tải xuống bằng endpoint có JWT và Blob. Polling/lịch sử vẫn dùng các endpoint hiện tại.
 - Mọi icon chức năng được render bằng SVG outline inline qua helper `icon()` trong `js/app.js` hoặc SVG inline trong `index.html`; không cần tải icon từ CDN. Emoji trong nội dung bài demo là nội dung văn bản, không phải icon điều khiển.
