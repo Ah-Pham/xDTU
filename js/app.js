@@ -956,11 +956,10 @@ function commentTree(comments,parentId=null,depth=0){
 }
 function renderCommentsModal(post,error=""){
  const comments=state.commentsByPost[post.id]||[];
- const groupPost=post.groupId!=null;
- const anonymousDisabled=groupPost||(!state.demo&&!state.anonymousCommentsEnabled);
- const anonymousNote=groupPost
-  ?"Bình luận ẩn danh chưa hỗ trợ trong nhóm."
-  :anonymousDisabled?"Chỉ dùng được sau khi Backend hỗ trợ isAnonymous.":"Tên và ảnh đại diện không hiển thị với người khác; Backend vẫn xác thực tài khoản của bạn.";
+ const anonymousDisabled=!state.demo&&!state.anonymousCommentsEnabled;
+ const anonymousNote=anonymousDisabled
+  ?"Chỉ dùng được sau khi Backend hỗ trợ isAnonymous."
+  :"Tên và ảnh đại diện không hiển thị với người khác; Backend vẫn xác thực tài khoản của bạn.";
  $("#modalRoot").innerHTML=`<div class="modal-backdrop"><section class="modal comments-modal" role="dialog" aria-modal="true" aria-labelledby="commentsTitle"><div class="modal-head"><div><div class="eyebrow">THẢO LUẬN</div><h3 id="commentsTitle">Bình luận · ${post.comments}</h3></div><button class="modal-close icon-btn" type="button" aria-label="Đóng">${icon("close")}</button></div>${error?`<div class="error-state comments-error">${escapeHtml(error)}</div>`:`<div class="comments-list">${comments.length?commentTree(comments):emptyState("Chưa có bình luận","Hãy bắt đầu cuộc trò chuyện.")}</div>`}<form id="commentsForm" class="comment-form"><input id="replyToComment" type="hidden" value=""><div id="replyContext" class="reply-context hidden"><span></span><button id="cancelReply" class="icon-btn" type="button" aria-label="Hủy trả lời">${icon("close")}</button></div><label class="sr-only" for="newCommentContent">Viết bình luận</label><textarea id="newCommentContent" class="field" rows="2" placeholder="Viết bình luận hoặc đính kèm ảnh/video..." ></textarea><label class="comment-anonymous-option${anonymousDisabled?" is-disabled":""}" for="anonymousComment"><input id="anonymousComment" type="checkbox" ${anonymousDisabled?"disabled":""}><span><strong>Bình luận ẩn danh</strong><br>${anonymousNote}</span></label><div id="commentAttachmentPreview" class="attachment-preview-grid"></div><div class="comment-form-actions"><div class="comment-attachment-tools"><button id="chooseCommentImages" class="btn btn-attach" type="button">${icon("image")}<span>Ảnh</span></button><input id="commentImageInput" class="sr-only" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple><button id="chooseCommentVideo" class="btn btn-attach" type="button">${icon("video")}<span>Video</span></button><input id="commentVideoInput" class="sr-only" type="file" accept="video/mp4,video/webm,.mp4,.webm"></div><button class="btn btn-primary" type="submit">Gửi</button></div></form></section></div>`;
  document.querySelectorAll(".modal-close").forEach(button=>button.addEventListener("click",closeCommentsModal));
  $("#commentsForm").addEventListener("submit",event=>submitComment(event,post));
@@ -1094,16 +1093,21 @@ async function submitComment(event,post){
    const images=state.pendingCommentImages.map(item=>({url:item.previewUrl,previewUrl:item.previewUrl,fileName:item.file.name,contentType:mediaContentType(item.file),sizeBytes:item.file.size}));
    const videos=state.pendingCommentVideo?[{url:state.pendingCommentVideo.previewUrl,previewUrl:state.pendingCommentVideo.previewUrl,fileName:state.pendingCommentVideo.file.name,contentType:mediaContentType(state.pendingCommentVideo.file),sizeBytes:state.pendingCommentVideo.file.size}]:[];
    if(state.demo)comment={id:Date.now(),postId:post.id,parentCommentId:parentValue||null,content,author:state.user,isAnonymous,isOwnedByCurrentUser:true,images,videos,createdAt:"Vừa xong"};
-   else if(state.pendingCommentImages.length||state.pendingCommentVideo){
-    const form=new FormData();form.append("content",content);form.append("parentCommentId",parentValue||"");
-    if(isAnonymous)form.append("isAnonymous","true");
-    state.pendingCommentImages.forEach(item=>form.append("images",item.file,item.file.name));
-    if(state.pendingCommentVideo)form.append("videos",state.pendingCommentVideo.file,state.pendingCommentVideo.file.name);
-    comment=normalizeComment(await Api.postForm(postApiPath(post,"/comments"),form));
-   }else{
-    const request={content,parentCommentId:parentValue||null};
-    if(isAnonymous)request.isAnonymous=true;
-    comment=normalizeComment(await Api.post(postApiPath(post,"/comments"),request));
+   else{
+    let response;
+    if(state.pendingCommentImages.length||state.pendingCommentVideo){
+     const form=new FormData();form.append("content",content);form.append("parentCommentId",parentValue||"");
+     if(isAnonymous)form.append("isAnonymous","true");
+     state.pendingCommentImages.forEach(item=>form.append("images",item.file,item.file.name));
+     if(state.pendingCommentVideo)form.append("videos",state.pendingCommentVideo.file,state.pendingCommentVideo.file.name);
+     response=await Api.postForm(postApiPath(post,"/comments"),form);
+    }else{
+     const request={content,parentCommentId:parentValue||null};
+     if(isAnonymous)request.isAnonymous=true;
+     response=await Api.post(postApiPath(post,"/comments"),request);
+    }
+    if(isAnonymous&&(response?.isAnonymous!==true||response.author!=null||response.isOwnedByCurrentUser!==true))throw new Error("Backend chưa trả đúng bình luận ẩn danh hoặc có thể làm lộ danh tính. Hãy kiểm tra hỗ trợ isAnonymous ở Backend.");
+    comment=normalizeComment(response);
    }
    if(!comment||comment.id===undefined)throw new Error("Backend không trả về bình luận vừa tạo.");
    state.commentsByPost[post.id].push(comment);

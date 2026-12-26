@@ -451,7 +451,7 @@ Mặc định, comment vẫn dùng request hiện tại. Frontend chỉ gửi th
 
 `isAnonymous` là tùy chọn boolean, mặc định `false`. Để trả lời comment, đặt `parentCommentId` bằng ID comment cha; comment gốc gửi `null`. Khi upload ảnh/video, gửi thêm `isAnonymous=true` như một trường text trong cùng multipart request. Không bật ẩn danh thì Frontend không gửi trường này.
 
-Để tránh Backend cũ bỏ qua trường mới và vô tình tạo comment công khai danh tính, chế độ này đang **bị khóa mặc định khi gọi API thật** (`anonymousCommentsEnabled: false` trong state đầu file `js/app.js`). Chỉ đổi thành `true` sau khi Backend triển khai và kiểm thử đầy đủ contract bên dưới; chế độ demo vẫn cho phép thử giao diện.
+`anonymousCommentsEnabled` trong state đầu file `js/app.js` điều khiển lựa chọn này khi gọi API thật; hiện giá trị là `true`. Chỉ bật khi Backend đã triển khai và kiểm thử đầy đủ contract bên dưới. Nếu Backend chưa hỗ trợ `isAnonymous`, đặt giá trị thành `false` để khóa lựa chọn; chế độ demo vẫn cho phép thử giao diện.
 
 Nếu đính kèm ảnh/video, dùng cùng endpoint với `multipart/form-data` (trình duyệt tự tạo boundary). Các trường `content` (chuỗi, có thể rỗng), `parentCommentId` (ID comment cha dạng chuỗi; gửi chuỗi rỗng nếu là comment gốc), `images` (0-5 file lặp lại, JPEG/PNG/WebP/GIF tối đa 8 MiB mỗi ảnh), `videos` (0-1 file MP4/WebM tối đa 50 MiB). Giới hạn này được kiểm tra ở Frontend và phải được xác minh lại ở Backend. Khi không có media, Frontend giữ request JSON ban đầu với `parentCommentId: null` cho comment gốc.
 
@@ -580,7 +580,11 @@ Like/bỏ like bài trong nhóm; không có request body. `POST` trả `200`/`20
 ### GET `/groups/{groupId}/posts/{postId}/comments?page=1&pageSize=50`
 ### POST `/groups/{groupId}/posts/{postId}/comments`
 
-GET trả phân trang theo cấu trúc comment tại mục 7. POST nhận JSON `{ "content": "...", "parentCommentId": null }`; khi đính kèm ảnh/video, nhận multipart `content`, `parentCommentId`, tối đa 5 trường `images` và một trường `videos` theo cùng giới hạn dung lượng ở trên. Comment trong nhóm hiện không hỗ trợ ẩn danh. Response `201` trả comment vừa tạo; comment count được cập nhật theo dữ liệu mới.
+GET trả phân trang theo cấu trúc comment tại mục 7, gồm `isAnonymous` và `isOwnedByCurrentUser` cho từng comment.
+
+POST nhận JSON `{ "content": "...", "parentCommentId": null }`; khi người dùng bật bình luận ẩn danh, nhận thêm `isAnonymous: true`. Khi đính kèm ảnh/video, nhận multipart gồm `content`, `parentCommentId`, tối đa 5 trường `images`, tối đa một trường `videos` và `isAnonymous=true` nếu bật ẩn danh. Comment gốc dùng `parentCommentId: null` trong JSON hoặc chuỗi rỗng trong multipart. Media tuân theo giới hạn dung lượng và loại tệp ở trên.
+
+Response `201` trả comment vừa tạo theo cấu trúc mục 7. Với comment ẩn danh, Backend phải trả `isAnonymous: true`, `author: null` và `isOwnedByCurrentUser: true` cho người vừa tạo; không được trả mã, tên, avatar hoặc dữ liệu nhận dạng khác. Backend vẫn phải xác thực JWT và lưu quan hệ sở hữu để phân quyền sửa/xóa. Frontend kiểm tra các trường này trước khi hiển thị comment ẩn danh. Backend cập nhật số bình luận sau khi lưu thành công.
 
 ### PUT `/groups/{groupId}/posts/{postId}/comments/{commentId}`
 ### DELETE `/groups/{groupId}/posts/{postId}/comments/{commentId}`
